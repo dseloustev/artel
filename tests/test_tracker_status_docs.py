@@ -16,14 +16,15 @@ def read(rel):
 
 
 class TestIntents(unittest.TestCase):
-    def test_names_both_intents(self):
+    def test_names_all_three_intents(self):
         text = read(DOC)
-        self.assertIn('| `start` |', text)
-        self.assertIn('| `handoff` |', text)
+        for intent in ('start', 'handoff', 'return'):
+            self.assertIn('| `{}` |'.format(intent), text, intent)
 
     def test_names_the_config_keys_that_override_them(self):
         text = read(DOC)
-        for key in ('bratishka.delegate.startStatus', 'bratishka.delegate.handoffStatus'):
+        for key in ('bratishka.delegate.startStatus', 'bratishka.delegate.handoffStatus',
+                    'bratishka.return.status'):
             self.assertIn(key, text, key)
 
 
@@ -64,7 +65,8 @@ class TestConfigAgrees(unittest.TestCase):
     def test_every_key_the_doc_names_is_documented_in_config(self):
         doc = read(DOC)
         reference = read(CONFIG)
-        for key in ('bratishka.delegate.startStatus', 'bratishka.delegate.handoffStatus'):
+        for key in ('bratishka.delegate.startStatus', 'bratishka.delegate.handoffStatus',
+                    'bratishka.return.status'):
             self.assertIn(key, doc)
             self.assertIn(key, reference, key + ' is not in config.md')
 

@@ -36,6 +36,12 @@ INTENT_ALIASES = {
     'handoff': ('code review', 'in review', 'ready for review', 'ready for code review',
                 'review', 'pr review', 'на ревью', 'на код-ревью', 'код-ревью', 'ревью',
                 'на проверке', 'на рассмотрении'),
+    # The hand-back intent (bratishka_return): the queue status a task a human
+    # must do goes back to. It is not in INTENTS, so a delegated batch never
+    # resolves a third move. Anything naming a review status is left out on
+    # purpose -- a whole-word match on `review` would make it one.
+    'return': ('to do', 'todo', 'to-do', 'backlog', 'new', 'open',
+               'к выполнению', 'в очередь', 'новая', 'новое', 'открыть'),
 }
 
 # A delegated task's prompt: self-contained, because the spawned session cannot

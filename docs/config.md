@@ -163,6 +163,11 @@ placeholder the init interview replaces.
       "handoffStatus": "",
       "reviewerLogin": "",
       "maxBatch": 5
+    },
+    "return": {
+      "status": "",
+      "addLabels": ["human-only"],
+      "removeLabels": []
     }
   }
 }
@@ -642,6 +647,9 @@ router whether those two routes are live.
 | `bratishka.delegate.handoffStatus` | string | `""` | The status name meaning "ready for review". Empty: resolve the `handoff` intent from the same alias lists. A project with no such status is asked about, never guessed. | `delegate` |
 | `bratishka.delegate.reviewerLogin` | string | `""` | GitHub login requested as reviewer on every delegated pull request. Empty: the requesting user's own login, resolved once with `gh api user --jq .login`. | `delegate` |
 | `bratishka.delegate.maxBatch` | integer | `5` | A batch larger than this is reported with its count and asked about before spawning: each issue is a full agent run. | `delegate` |
+| `bratishka.return.status` | string | `""` | The status name a handed-back task goes to, matched **exactly** against the available transitions. Empty: resolve the `return` intent from the alias lists in [tracker-status.md](tracker-status.md). An explicit value never falls back to an alias. | `return-to-human` |
+| `bratishka.return.addLabels` | array of strings | `["human-only"]` | Labels the hand-back adds to the ticket: the marker that stops the task being read as bot work. A label the ticket already carries is reported and not re-added; a blank label is `invalid_config`. | `return-to-human` |
+| `bratishka.return.removeLabels` | array of strings | `[]` | Labels the hand-back removes, for a host whose bot owns a work label of its own. A label the ticket never carried is reported and not removed; naming the same label in both lists is `invalid_config`. | `return-to-human` |
 
 The block is optional, like [knowledge](#knowledge--the-institutional-memory-mirror), and
 every key has a working default. `repo` and `baseRef` fall back to `gh repo view`; `botLogin`
@@ -653,7 +661,7 @@ empty or unreachable, the skills lose the live task view and the task correlatio
 everything else works. `spawn.adapter` stays `manual` until a token or an MCP server is
 configured: the prompt is printed and copied, `/spawn` is opened, and the task is found by its
 `Run id:` marker. The full day contract — approval model, queue buckets, testing-PR body, fix
-loop, merge rules — is [bratishka-duty.md](bratishka-duty.md).
+loop, merge rules, the hand-back — is [bratishka-duty.md](bratishka-duty.md).
 
 `spawn.promptFile` and `testingPr.bodyFile` are **overrides**, not reserved keys. Empty, which is
 the default, the engine composes the coder prompt and the testing-PR body in their fixed built-in

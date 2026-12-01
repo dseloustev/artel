@@ -8,7 +8,7 @@ few polling facts this contract needs are restated because that skill is not a r
 dependency: poll every 15–30 s; a review or coding task completes with its comments or review on
 the pull request; a read-only ask may only answer in the task report.
 
-Five skills implement the day. Each is a thin orchestrator over `scripts/bratishka.py` and plain
+Seven skills implement the day. Each is a thin orchestrator over `scripts/bratishka.py` and plain
 `gh` calls:
 
 | Skill | Kind | What it does |
@@ -18,6 +18,8 @@ Five skills implement the day. Each is a thin orchestrator over `scripts/bratish
 | `/artel-bratishka-testing-pr` | write | Selects the source PRs, confirms the set, builds the branch, runs the host's verification, pushes and opens the PR with the fixed title and body, then reads the PR back. No bot task creates it. |
 | `/artel-bratishka-request-fix` | write | Reads the bot's unresolved review threads with the code anchor each one carries, composes one fix comment, posts it, correlates the spawned task. |
 | `/artel-bratishka-merge-approved` | write | Updates `BEHIND` branches, waits on `BLOCKED` within a bound, squash-merges QA-approved PRs one by one. |
+| `/artel-bratishka-delegate` | write | Runs a batch of tickets through the bot: one task, branch and PR per issue, moved to its work-started and then its review status. |
+| `/artel-bratishka-return-to-human` | write | Hands a bot task back to a person: closes the PR unmerged with the reason, moves the ticket to its queue status, applies the human-only labels. |
 
 The contract is project-agnostic: every host-specific value comes from the `bratishka` block in
 `.artel/config.json` ([config.md](config.md)). The process assumes a GitHub VCS adapter; the
@@ -40,6 +42,8 @@ what it feeds:
   `testingPr.deleteBranchOnCancel` (`false`), `testingPr.bodyFile` (`""`).
 - **Delegate** — `delegate.startStatus` (`""`), `delegate.handoffStatus` (`""`),
   `delegate.reviewerLogin` (`""`), `delegate.maxBatch` (`5`).
+- **Return** — `return.status` (`""`), `return.addLabels` (`["human-only"]`),
+  `return.removeLabels` (`[]`).
 
 `spawn.promptFile` and `testingPr.bodyFile` are **overrides**. Empty, the engine builds the prompt
 and the body itself in the fixed shape above. A path to a Markdown file replaces that text: it is
@@ -374,13 +378,60 @@ body, a reviewer that was not requested — and `send_back`. The skill then call
 A task whose completion gate stayed red **with** a pull request is `completed` with `gate_failed`
 set: the pull request is the artifact and the gate is a separate finding.
 
+## Returning a task to a human
+
+A task the reviewer cannot judge without substantially understanding it — or whose requirements
+have to be clarified first — is cheaper for a person to do than for the bot. It leaves the bot's
+queue in one motion: the pull request is closed unmerged with the reason written out, the reason is
+left on the ticket, the ticket goes back to its queue status, and its labels say a human owns it.
+`/artel-bratishka-return-to-human` performs all four; nothing here merges, and no branch is deleted.
+
+**The reason is the artifact.** The run refuses without one (`reason_required`): the close message
+has to carry the sentence the process asks for — *a human should do this task, not the bot,
+because …* — and a silent close is exactly what that rule exists to prevent. The engine composes
+both texts, the close comment and the ticket comment, from the one reason, so the two can never
+disagree.
+
+**Guards come before the write.** A pull request that is not open, not authored by `botLogin`, or a
+testing PR is refused: a testing PR belongs to `/artel-bratishka-cancel-testing-pr`, and a merged
+one is history. A pull request with an `active` or `queued` coder task is refused as `bot-working`,
+naming the task, because closing under a live task leaves the bot working on a closed pull request.
+Without the dashboard the task state is unknown and the plan says so in `warnings` rather than
+passing silently.
+
+**The status is an intent.** `bratishka.return.status` empty resolves `return` from
+[tracker-status.md](tracker-status.md)'s aliases; a value is matched exactly and never falls back. A
+transition that reads like a rollback comes back `confirm`, two matching statuses are
+`needs-decision`, and a done ticket stops so the person decides whether to reopen it.
+
+**Labels are operations, not a wish.** `bratishka.return.addLabels` (default `["human-only"]`) and
+`bratishka.return.removeLabels` (default `[]` — a host names its own bot label) are resolved against
+the labels the ticket carries: `add` and `remove` hold only what changes something,
+`already_present` and `not_present` hold the no-ops, and empty operations mean the ticket needs no
+label write.
+
+**The engine closes; the skill finishes.** The engine holds no tracker client, so with `--yes` it
+closes the pull request and journals the run, and the plan it returns carries the move, the label
+operations and the ticket comment — the skill applies those and reports each one. Without `--yes`
+the command only prints that plan.
+
+**A dead run is not a stuck run.** The close comment ends with the marker
+`<!-- artel:return-to-human -->`. A later run that finds the pull request closed with that marker
+answers `closed-by-handback` and only finishes the ticket side, instead of refusing a pull request
+the toolkit closed itself.
+
+Outcomes: `ready`, `closed-by-handback`, `not-open`, `wrong-author`, `testing-pr`, `bot-working`,
+`invalid`, `needs-decision`. Only the first two continue, and `closed-by-handback` continues with
+the ticket writes alone.
+
 ## Safety and degradation
 
 - **`--yes` is never the default.** Every destructive step — closing PRs, posting a fix comment,
-  merging, building the branch — shows its plan and asks once. `--yes` exists for automation and
-  is an explicit opt-in; `--dry-run` prints the plan and stops.
-- **No force-push, ever.** No push to the base branch. The testing PR is never merged. Source PRs
-  are never edited, closed or force-updated by the toolkit.
+  merging, building the branch, handing a task back — shows its plan and asks once. `--yes` exists
+  for automation and is an explicit opt-in; `--dry-run` prints the plan and stops.
+- **No force-push, ever.** No push to the base branch. The testing PR is never merged. A source PR
+  is never edited or force-updated, and the one skill that closes one — the hand-back — closes it
+  unmerged with the reason written out, after the person confirmed it.
 - **The host checkout is not a workspace.** The testing PR is assembled in a throwaway worktree
   under `.artel/run/bratishka/`; the working checkout is never the build's workspace. A conflict
   leaves the worktree for inspection and stops.
@@ -396,9 +447,9 @@ set: the pull request is the artifact and the gate is a separate finding.
 - **`gh` and the adapter are preconditions.** A missing or unauthenticated `gh`, or a
   `vcs.adapter` other than `github-cli`, stops every skill before it writes, naming the fix.
 - **A run journal** is appended at `.artel/run/bratishka/<date>/journal.md`: one line per
-  destructive engine command (`testing-pr-cancel`, `testing-pr-local`) with the UTC time, the
-  action, the PR numbers it touched and their URLs. A journal write failure never fails the
-  command.
+  destructive engine command (`testing-pr-cancel`, `testing-pr-local`, `return-pr`) with the UTC
+  time, the action, the PR numbers it touched and their URLs. A journal write failure never fails
+  the command.
 - **No reported fact outlives the call that produced it.** A PR number, URL, SHA, check state or
   task id that no command in this run returned is reported as unknown. A guessed PR number
   silently points at a different pull request.

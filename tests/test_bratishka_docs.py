@@ -56,6 +56,8 @@ class TestConfigDocs(unittest.TestCase):
             'bratishka.testingPr.bodyFile',
             'bratishka.delegate.startStatus', 'bratishka.delegate.handoffStatus',
             'bratishka.delegate.reviewerLogin', 'bratishka.delegate.maxBatch',
+            'bratishka.return.status', 'bratishka.return.addLabels',
+            'bratishka.return.removeLabels',
         ):
             self.assertIn(key, text, key)
 
@@ -64,7 +66,7 @@ class TestContractDoc(unittest.TestCase):
     def test_names_every_phase_one_skill(self):
         text = read('docs/bratishka-duty.md')
         for name in ('status', 'cancel-testing-pr', 'merge-approved',
-                     'request-fix', 'testing-pr'):
+                     'request-fix', 'testing-pr', 'delegate', 'return-to-human'):
             self.assertIn('/artel-bratishka-' + name, text, name)
 
     def test_carries_the_testing_pr_body_sections(self):
@@ -81,6 +83,17 @@ class TestContractDoc(unittest.TestCase):
                        'see it'):
             self.assertIn(phrase, text, phrase)
 
+    def test_carries_the_hand_back_contract(self):
+        text = read('docs/bratishka-duty.md')
+        section = ' '.join(
+            text.split('\n## Returning a task to a human\n', 1)[1]
+            .split('\n## ', 1)[0].split())
+        for phrase in ('reason_required', 'closed-by-handback', 'artel:return-to-human',
+                       'bratishka.return.addLabels', 'bratishka.return.removeLabels',
+                       'already_present', 'bot-working', '/artel-bratishka-cancel-testing-pr',
+                       'a human should do this task, not the bot, because'):
+            self.assertIn(phrase, section, phrase)
+
     def test_carries_the_approval_and_naming_rules(self):
         text = read('docs/bratishka-duty.md')
         for phrase in ('CODEOWNERS', 'DISMISSED', 'mergeStateStatus',
@@ -94,7 +107,8 @@ class TestSkillConventions(unittest.TestCase):
 
     SKILLS = ('artel-bratishka-status', 'artel-bratishka-cancel-testing-pr',
               'artel-bratishka-testing-pr', 'artel-bratishka-request-fix',
-              'artel-bratishka-merge-approved')
+              'artel-bratishka-merge-approved', 'artel-bratishka-delegate',
+              'artel-bratishka-return-to-human')
 
     def text(self, name):
         return read('skills/{}/SKILL.md'.format(name))

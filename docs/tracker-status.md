@@ -1,14 +1,15 @@
 # Tracker status intents
 
 How a status change is resolved on any tracker, for the workflows that move a ticket as they work
-it: `artel-bratishka-delegate` moves it twice per issue, and every move is resolved at run time
-from the transitions the tracker offers from the issue's current status.
+it: `artel-bratishka-delegate` moves it twice per issue, `artel-bratishka-return-to-human` moves it
+once, and every move is resolved at run time from the transitions the tracker offers from the
+issue's current status.
 
 Every project defines its own workflow: names, locales and available paths differ, and the same
 name can mean different steps in two projects. Treat the names below as **aliases and examples**,
 never as constants.
 
-## The two intents
+## The three intents
 
 Think in intents, not names.
 
@@ -16,9 +17,14 @@ Think in intents, not names.
 | --- | --- | --- |
 | `start` | work has begun, before anything is spawned | `bratishka.delegate.startStatus` |
 | `handoff` | the work finished and its pull request is open | `bratishka.delegate.handoffStatus` |
+| `return` | the task is handed back to a person, before any work starts again | `bratishka.return.status` |
 
-Both keys are empty by default, which means "resolve from the aliases". A value in the key is an
-**override** and is matched exactly.
+The first two belong to one delegated issue. `return` belongs to the hand-back: the task a human
+has to do goes back to the queue status the bot picked nothing up from yet
+([bratishka-duty.md](bratishka-duty.md), `## Returning a task to a human`).
+
+All three keys are empty by default, which means "resolve from the aliases". A value in the key is
+an **override** and is matched exactly.
 
 ## Aliases
 
@@ -30,6 +36,13 @@ Match case-insensitively after trimming and collapsing whitespace, against the t
 
 **`handoff`** — `code review`, `in review`, `ready for review`, `ready for code review`, `review`,
 `pr review`; `на ревью`, `на код-ревью`, `код-ревью`, `ревью`, `на проверке`, `на рассмотрении`.
+
+**`return`** — `to do`, `todo`, `to-do`, `backlog`, `new`, `open`; `к выполнению`, `в очередь`,
+`новая`, `новое`, `открыть`.
+
+The `return` list names no review status on purpose: a whole-word match on `ready` would have
+matched the `handoff` status `Ready for review`, and a hand-back would then be resolved as a
+forward move.
 
 Precedence, highest first: exact equality with `to.name`; exact equality with the transition
 `name`; a whole-word occurrence inside `to.name`, then inside `name`. Prefer a forward move over a

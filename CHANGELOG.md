@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A bot task can be handed back to a human.** `/artel-bratishka-return-to-human` closes the
+  bot's pull request unmerged with the written reason, moves the ticket back to its queue status,
+  and adds the `human-only` label while removing the bot's own work label. The duty process had no
+  path for this at all: `merge-approved` only merged, `cancel-testing-pr` only closed testing PRs,
+  and no skill knew that a tracker label existed. `scripts/bratishka.py return-pr` plans without
+  `--yes` and closes with it, refuses an empty reason (`reason_required`) because the close has to
+  carry "a human should do this task, not the bot, because…", and composes the close comment and
+  the ticket comment from that one reason so the two cannot disagree. The move is the third status
+  intent (`return`, `docs/tracker-status.md`), the labels are `bratishka.return.addLabels` and
+  `removeLabels`, and the close comment carries a marker that lets a run which died between its
+  writes be finished instead of refused as a closed PR. The engine still holds no tracker client,
+  so the skill applies the label list, the move and the ticket comment itself — the reason artel
+  keeps three writes out of `gh` in one plan instead of spreading them over three skills.
+
 ## [0.52.3] - 2026-11-25
 
 ### Changed

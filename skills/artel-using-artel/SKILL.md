@@ -87,7 +87,7 @@ its evidence contract. Never substitute a generic command — the host's skill i
 | the working context saved / restored | `/artel-save-context` · `/artel-restore-context [ticket]` |
 | `AGENTS.md` files, or a skill added, changed or removed | `/artel-agents-md-generator` · `/artel-skill-author <skill-name>` |
 | a GitHub pull request walked one file at a time, with `reviewed` per file | `/artel-collaborative-review <pr-url-or-number>` |
-| the bratishka duty: the board, or tickets handed to the bot | `/artel-bratishka-status` · `/artel-bratishka-cancel-testing-pr` · `/artel-bratishka-testing-pr` · `/artel-bratishka-request-fix` · `/artel-bratishka-merge-approved` · `/artel-bratishka-delegate <KEY> [<KEY> …]` |
+| the bratishka duty: the board, a task, a hand-back | `/artel-bratishka-status` · `/artel-bratishka-cancel-testing-pr` · `/artel-bratishka-testing-pr` · `/artel-bratishka-request-fix` · `/artel-bratishka-merge-approved` · `/artel-bratishka-delegate <KEY>…` · `/artel-bratishka-return-to-human <pr>` |
 
 **Kartoteka — institutional knowledge and the task queue**
 

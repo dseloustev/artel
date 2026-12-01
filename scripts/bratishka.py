@@ -60,6 +60,15 @@ usable, which status move each one needs (docs/tracker-status.md), and what prom
 task receives, and `delegate-closeout` reads a finished task against its pull request.
 Neither writes anything, to GitHub or to the tracker.
 
+`return-pr` is the hand-back: a task the duty reviewer cannot review without
+substantially understanding it belongs to a person, not to the bot. With `--yes`
+it closes the pull request unmerged with the reason the person wrote; without it
+it prints the plan -- that close comment, the ticket move, the label operations
+and the ticket comment -- and writes nothing. The engine has no tracker client,
+so the move, the labels and the ticket comment are the skill's writes, and the
+close comment carries a marker that lets a run which died between its writes be
+finished instead of refused as a closed pull request.
+
 Exit codes are the contract's: `0` success, `1` a user-actionable failure
 (nothing to do, a refusal), `2` a configuration or environment error. Every
 invocation prints one envelope, `{ok, verb, elapsed_ms, data|error}`.
@@ -89,6 +98,9 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
                                   [--transitions <file>] [--repo <dir>] [--json]
        bratishka.py delegate-closeout --key <KEY> [--task <file>] [--pr <file>]
                                       [--repo <dir>] [--json]
+       bratishka.py return-pr --pr <n> --reason-file <path> [--issue <file>]
+              [--transitions <file>] [--key <KEY>] [--status <name>] [--yes]
+              [--repo <dir>] [--json]
 """
 import json
 import os
@@ -103,6 +115,7 @@ from pathlib import Path
 
 import bratishka_config
 import bratishka_delegate
+import bratishka_return
 import bratishka_rules
 import bratishka_testing
 from bratishka_dashboard import Dashboard
@@ -398,6 +411,42 @@ def parse_delegate_closeout(args):
         i += 1
     if not options['key']:
         raise UsageError('missing --key <KEY>')
+    return options
+
+
+def parse_return(args):
+    """`return-pr`'s flags: the pull request, the reason, the gathered facts, `yes`."""
+    options = {'repo': '.', 'json': False, 'yes': False, 'pr': 0, 'key': '',
+               'issue': '', 'transitions': '', 'reason': '', 'reason_file': '',
+               'status': ''}
+    valued = {'--repo': 'repo', '--key': 'key', '--issue': 'issue',
+              '--transitions': 'transitions', '--reason': 'reason',
+              '--reason-file': 'reason_file', '--status': 'status'}
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in valued:
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for {} <value>'.format(arg))
+            options[valued[arg]] = args[i]
+        elif arg == '--json':
+            options['json'] = True
+        elif arg == '--yes':
+            options['yes'] = True
+        elif arg == '--pr':
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for --pr <n>')
+            numbers = parse_numbers(args[i], '--pr')
+            if len(numbers) != 1:
+                raise UsageError('--pr takes one pull request number')
+            options['pr'] = numbers[0]
+        else:
+            raise UsageError('unknown flag: {}'.format(arg))
+        i += 1
+    if not options['pr']:
+        raise UsageError('missing --pr <n>')
     return options
 
 
@@ -1999,6 +2048,123 @@ def run_task_watch(dashboard, options, elapsed):
     return 0
 
 
+def _transitions_of(document, key):
+    """The transitions list from the shape the skill wrote.
+
+    `delegate-plan` takes them keyed by issue key; a raw `jira_get_transitions`
+    answer is a list, or an object carrying one under `transitions`.
+    """
+    if isinstance(document, dict):
+        document = document.get(key, document)
+    if isinstance(document, dict):
+        document = document.get('transitions')
+    return document if isinstance(document, list) else []
+
+
+def _return_reason(options):
+    """The person's reason, from `--reason` or the file `--reason-file` names."""
+    text = options.get('reason') or ''
+    path = options.get('reason_file') or ''
+    if path:
+        try:
+            text = Path(path).read_text(encoding='utf-8')
+        except OSError as exc:
+            raise bratishka_config.ConfigError(
+                'missing_config',
+                'cannot read the reason file {}: {}'.format(path, exc))
+    return text.strip()
+
+
+def run_return(config, gh, dashboard, options, elapsed):
+    """Plan, ask or apply one hand-back; returns the exit code.
+
+    Without `--yes` the command only plans and writes nothing. With it, the pull
+    request is closed unmerged and the plan -- the ticket move, the label
+    operations and the ticket comment -- is the skill's remaining work. A pull
+    request already closed by a hand-back is finished, not refused.
+    """
+    verb = 'bratishka-return-pr'
+    number = options['pr']
+    repo = config.get('repo') or gh.repo_slug()
+    try:
+        pr = gh.pr(repo, number)
+    except GhError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+
+    comments = None
+    if str(pr.get('state') or '').upper() != 'OPEN':
+        try:
+            comments = gh.issue_comments(repo, number)
+        except GhError:
+            comments = None
+
+    key = bratishka_return.ticket_key(pr, options['key'])
+    issue = None
+    if options['issue']:
+        try:
+            issue = bratishka_return.issue_payload(
+                _fact_file(options['issue'], 'issue'), key)
+        except bratishka_config.ConfigError as exc:
+            return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    transitions = []
+    if options['transitions']:
+        try:
+            transitions = _transitions_of(
+                _fact_file(options['transitions'], 'transitions'), key)
+        except bratishka_config.ConfigError as exc:
+            return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+
+    try:
+        reason = _return_reason(options)
+    except bratishka_config.ConfigError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    if not reason:
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'reason_required',
+            'message': ('the hand-back needs its reason -- a human should do this '
+                        'task, not the bot, because ...'),
+            'repo': repo, 'number': number, 'key': key}))
+        return 1
+
+    active_tasks = None
+    if dashboard is not None:
+        try:
+            active_tasks = task_find_data(config, gh, dashboard, number).get('active_tasks') or []
+        except GhError:
+            active_tasks = None
+
+    plan = bratishka_return.plan(pr, key, issue, transitions, config, reason,
+                                 comments=comments, active_tasks=active_tasks,
+                                 status=options['status'])
+    plan['repo'] = repo
+    if plan['outcome'] not in ('ready', 'closed-by-handback'):
+        print(envelope(False, elapsed(), verb, error={
+            'kind': plan['outcome'], 'message': plan['reason'], 'plan': plan}))
+        return 1
+    if not options['yes']:
+        message = ('close PR #{} unmerged and hand {} back to a human'.format(number, key)
+                   if plan['outcome'] == 'ready' else
+                   'PR #{} is already closed by a hand-back; finish handing {} back'.format(
+                       number, key))
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'confirmation_required',
+            'message': message,
+            'confirmation_required': True,
+            'plan': plan}))
+        return 1
+
+    already_closed = plan['outcome'] == 'closed-by-handback'
+    plan['closed'] = not already_closed
+    if not already_closed:
+        try:
+            gh.close_pr(repo, number, comment=plan['comments']['pr'])
+        except GhError as exc:
+            return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+        journal_append(options['repo'], 'return-pr', [number], [plan['pr']['url']])
+    print(envelope(True, elapsed(), verb, data=plan))
+    return 0
+
+
 def main(argv=None, gh=None, dashboard=None):
     """Dispatch one bratishka command and print its envelope; returns the exit code."""
     start = time.monotonic()
@@ -2038,6 +2204,8 @@ def main(argv=None, gh=None, dashboard=None):
         parser = parse_delegate_plan
     elif command == 'delegate-closeout':
         parser = parse_delegate_closeout
+    elif command == 'return-pr':
+        parser = parse_return
     else:
         return fail('invalid_argument', 'unknown command: {}'.format(command))
 
@@ -2051,7 +2219,7 @@ def main(argv=None, gh=None, dashboard=None):
     except bratishka_config.ConfigError as exc:
         return fail(exc.kind, exc.message)
 
-    if command in ('testing-pr-cancel', 'testing-pr-local'):
+    if command in ('testing-pr-cancel', 'testing-pr-local', 'return-pr'):
         adapter = host_vcs_adapter(options['repo'])
         if adapter != 'github-cli':
             return fail('adapter_not_github',
@@ -2063,6 +2231,11 @@ def main(argv=None, gh=None, dashboard=None):
         return run_delegate_plan(config, client, options, elapsed)
     if command == 'delegate-closeout':
         return run_delegate_closeout(config, client, options, elapsed)
+    if command == 'return-pr':
+        dash = dashboard
+        if dash is None and config['dashboardUrl']:
+            dash = Dashboard(config['dashboardUrl'])
+        return run_return(config, client, dash, options, elapsed)
     if command == 'queue':
         return run_queue(config, client, options, elapsed)
     if command == 'testing-pr-cancel':

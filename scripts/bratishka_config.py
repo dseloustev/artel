@@ -48,6 +48,11 @@ DEFAULTS = {
         'reviewerLogin': '',
         'maxBatch': 5,
     },
+    'return': {
+        'status': '',
+        'addLabels': ['human-only'],
+        'removeLabels': [],
+    },
 }
 
 SPAWN_ADAPTERS = ('manual', 'client-api', 'mcp')
@@ -62,7 +67,7 @@ _DATE_TOKENS = (
 )
 _SCALAR_KEYS = ('dashboardUrl', 'repo', 'botLogin', 'baseRef', 'qaLogins',
                 'excludeTitlePatterns', 'fixCommand')
-_SECTIONS = ('teams', 'spawn', 'testingPr', 'delegate')
+_SECTIONS = ('teams', 'spawn', 'testingPr', 'delegate', 'return')
 
 
 class ConfigError(Exception):
@@ -163,6 +168,21 @@ def _validate(block):
     max_batch = block['delegate']['maxBatch']
     if isinstance(max_batch, bool) or not isinstance(max_batch, int) or max_batch < 1:
         _refuse('bratishka.delegate.maxBatch', 'a positive integer', max_batch)
+
+    _string(block['return']['status'], 'bratishka.return.status')
+    for key in ('addLabels', 'removeLabels'):
+        labels = block['return'][key]
+        _string_list(labels, 'bratishka.return.' + key)
+        for index, label in enumerate(labels):
+            if not label.strip():
+                _refuse('bratishka.return.{}[{}]'.format(key, index),
+                        'a non-empty label', label)
+    both = set(block['return']['addLabels']) & set(block['return']['removeLabels'])
+    if both:
+        raise ConfigError(
+            'invalid_config',
+            'bratishka.return.addLabels and removeLabels both name {}'.format(
+                ', '.join(sorted(both))))
 
 
 def pr_language(repo):

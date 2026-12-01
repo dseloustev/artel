@@ -2011,3 +2011,30 @@ move to the decision log.
   `spawn.promptFile` are no longer used by this skill and are documented as the delegated path it
   does not take; deleting them touches the config contract and six test files, so it waits for a
   change that needs the room.
+- **2026-12-01 — Handing a task back is a skill, and the reason is its artifact.** The duty
+  process's §7 ("Возврат сложных задач человеку") had no path: `merge-approved` merged,
+  `cancel-testing-pr` closed testing PRs, and the engine knew no tracker label at all.
+  `artel-bratishka-return-to-human` closes the bot's pull request unmerged with the reason written
+  out, moves the ticket back to its queue status and applies the human-only labels — four writes
+  because a close without a reason is the thing the rule exists to prevent, and because a label
+  nobody applies lets the next delegation pick the task up again. Three decisions worth recording.
+  **The reason is required, not optional** (`reason_required`): the process asks for the sentence
+  "a human should do this task, not the bot, because…", so the engine refuses a run without one
+  instead of letting a skill close first and explain afterwards, and both comments — the close
+  comment and the ticket comment — are composed from that one text, so they cannot drift.
+  **The engine closes, the skill finishes:** the close is `gh` and stays in the engine (with the
+  journal line), while the label list, the move and the ticket comment are tracker calls only a
+  skill can make, so the plan carries them and the skill applies them — the same split
+  `delegate-plan` uses, and the reason `bratishka_return` is a pure library. **A dead run is not a
+  stuck run:** two writers cannot be atomic, so the close comment ends with
+  `<!-- artel:return-to-human -->` and a run that finds the PR closed with that marker answers
+  `closed-by-handback` and finishes the ticket side instead of refusing a PR it closed itself. The
+  move is the third intent in `docs/tracker-status.md` (`return`), listed in `INTENT_ALIASES` but
+  deliberately **not** in `INTENTS`, so a delegated batch still resolves exactly two moves; its
+  aliases name no review status, because a whole-word match on `ready` would have resolved the
+  handoff status "Ready for review" as a move backwards. Labels are operations, not a wish:
+  `add`/`remove` carry only what changes, `already_present`/`not_present` the no-ops, and the
+  adapter's list-replacing write is why the skill sends the whole list. **Open follow-up:** a
+  `/artel-bratishka-delegate` run does not yet refuse a ticket carrying a `return.addLabels` label
+  — the guard is one line in `bratishka_delegate.issue_outcome`, and it was left out of this change
+  to keep the hand-back's own contract reviewable.

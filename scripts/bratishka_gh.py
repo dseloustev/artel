@@ -139,6 +139,16 @@ def _normalize_comment(raw):
     }
 
 
+def _normalize_issue_comment(raw):
+    """One issue-level comment: REST's `user`/`created_at` under the shared keys."""
+    return {
+        'author': _login(raw.get('user')),
+        'body': raw.get('body') or '',
+        'created_at': raw.get('created_at') or '',
+        'url': raw.get('html_url') or '',
+    }
+
+
 def _normalize_thread(raw):
     """A review thread with the code it was written against and all its comments.
 
@@ -252,6 +262,12 @@ class Gh:
         raw = self._json(['pr', 'checks', str(number), '--repo', repo,
                           '--json', 'name,state,bucket,link'])
         return [_normalize_check(item) for item in raw]
+
+    def issue_comments(self, repo, number):
+        """Every issue-level comment on the PR, oldest first, normalized."""
+        raw = self._json(['api', 'repos/{}/issues/{}/comments'.format(repo, number),
+                          '--paginate', '--slurp'])
+        return [_normalize_issue_comment(item) for item in _items(raw)]
 
     def review_threads(self, repo, number):
         """Review threads with their code anchor and every comment in them."""

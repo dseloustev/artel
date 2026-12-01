@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-01
+
 ### Added
 
 - **A bot task can be handed back to a human.** `/artel-bratishka-return-to-human` closes the

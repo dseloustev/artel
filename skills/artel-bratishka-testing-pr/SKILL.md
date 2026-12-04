@@ -78,7 +78,15 @@ branch and opens the PR with `data.title` and `data.branch` exactly as planned. 
   (`error.worktree`). Name the conflicting PRs and files and stop; never resolve a conflict by
   hand.
 - `error.kind: verification_failed` — nothing was pushed. Name the failing command and its output
-  and stop; a red local run means a red PR.
+  and stop; a red local run means a red PR. With `--allow-red-verify` the engine reports the red
+  command in `## Local verification` and still opens the PR — pass it only when the person asked
+  to bundle a known-red set.
+- `error.kind: history_dirty` — the branch carries a non-merge commit or the wrong number of merge
+  commits. Nothing was pushed and the worktree is kept. Name the commits and stop; never repair the
+  history (no rebase, squash, reset or force-push).
+- `error.kind: worktree_dirty` — a verification command changed files, so the branch content and
+  the verified content differ. Nothing was pushed. Name the files; the change belongs to a source
+  PR, never to the testing branch.
 - Success → `data.pr_url`, `data.title`, `data.branch`, `data.merge_notes`, `data.verification`.
 
 This is the only place the PR is created. Never open a second one, never rebuild the branch, and
@@ -121,6 +129,8 @@ Report its `number`, `title`, `url`, head branch and head SHA from this read.
   rebuild it under another name.
 - When a rejected check actually blocks the duty, say so and let the person and the repository's
   owners decide. It is never a licence to change the title.
+- Never create an empty commit, a reformat, or a "re-run checks" commit to retrigger CI. A re-run
+  goes through `gh run rerun <run-id>`; when that is not possible, report the failing check as-is.
 
 ## 5. Leave everything else untouched
 

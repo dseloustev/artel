@@ -460,6 +460,29 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(out['data']['outcome'], 'needs-decision')
 
 
+class TestDelegateSkillContract(unittest.TestCase):
+    def text(self):
+        return (ROOT / 'skills/artel-bratishka-delegate/SKILL.md').read_text(encoding='utf-8')
+
+    def test_the_reviewer_has_no_fallback(self):
+        text = self.text()
+        self.assertIn('no reviewer is requested', text)
+        self.assertNotIn('--jq .login', text)
+
+    def test_the_pre_spawn_gate_is_named(self):
+        text = self.text()
+        self.assertIn('--gate', text)
+        self.assertIn('attribution_gap', text)
+
+    def test_the_spawn_answer_is_judged(self):
+        self.assertIn('delegate-spawn', self.text())
+
+    def test_the_closeout_reads_the_branch_back(self):
+        text = self.text()
+        self.assertIn('--branch', text)
+        self.assertIn('needs-decision', text)
+
+
 class TestDocs(unittest.TestCase):
     def test_the_contract_has_a_delegating_section(self):
         text = (ROOT / 'docs/bratishka-duty.md').read_text(encoding='utf-8')

@@ -151,9 +151,19 @@ choice. `/artel-bratishka-cancel-testing-pr` never touches today's PR.
 
 **The engine opens it.** `/artel-bratishka-testing-pr` builds today's branch in a throwaway
 worktree under `.artel/run/bratishka/` — never in the working checkout — merges the source heads
-with merge commits, runs the host's `verify.commands`, pushes once and opens the PR with the
-rendered title and the composed body (`testing-pr-local`). A conflict stops it with the conflicting
-files, no push and the worktree kept; a red verification stops it before the push.
+with merge commits, proves the first-parent history carries only those merges, runs the host's
+`verify.commands`, refuses a worktree the verification changed, pushes once and opens the PR with
+the rendered title and the composed body (`testing-pr-local`). A conflict stops it with the conflicting
+files, no push and the worktree kept; a red verification stops it before the push unless
+`--allow-red-verify` was passed.
+
+**The branch is merge-only and the tree is clean.** Two invariants are checked before the push and
+never repaired afterwards: `git log --first-parent --no-merges origin/<base>..HEAD` prints nothing
+and `git rev-list --first-parent --merges --count` equals the number of merged source PRs
+(`history_dirty`); and `git status --porcelain` is empty, because a verification command that
+rewrites files makes the verified content differ from the pushed content (`worktree_dirty`). Both
+stop without a push and keep the worktree; no rebase, squash, reset, force-push or repair commit is
+ever the answer — a fix belongs to a source PR.
 
 **No bot task creates this PR.** A coder task carries naming rules of its own, and one that
 requires a ticket-key prefix — with its own value when the task is given no ticket — resolves the
@@ -364,9 +374,26 @@ it lands: find its pull request, request the reviewer, read the result, move the
 
 **The prompt is the task's only instruction.** It is composed per issue, self-contained, and
 carries the issue verbatim, the root-cause constraint, the branch and title to use, the
-repository's own pull-request template and the output language, and the reviewer login.
-`spawn_task` has **no** reviewer parameter: the login travels in the prompt and is applied with
-`gh pr edit --add-reviewer`.
+repository's own pull-request template and the output language, and — only when
+`delegate.reviewerLogin` is set — the reviewer login. `spawn_task` has **no** reviewer parameter:
+the login travels in the prompt and is applied with `gh pr edit --add-reviewer`. Empty means no
+reviewer is requested and no login is ever resolved with `gh api user`.
+
+**The gate runs before the spawn.** The skill reads the open pull requests carrying each key and the
+non-terminal tasks this run recorded, and `delegate-plan --gate` answers `blocked` for an open PR
+and `needs-decision` for a recorded task — never a spawn. A task it cannot tie to a key is reported
+once for the run as the **attribution gap**, with its `initiator`. A `deduplicated: true` answer is
+judged by `delegate-spawn`: a retry only when it returns the task this run recorded, a
+`needs-decision` otherwise.
+
+**The branch follows one scheme.** `<prefix>/<KEY>-<slug>[-v<N>]`: `feature` for a task or a
+feature, `bugfix` for a defect, 2–5 lower-case English words in the slug, and `-vN` (`N >= 2`) only
+for a later attempt whose earlier branch has a closed PR or none. `delegate.branchPrefix` (`"auto"`
+by default) picks the prefix; `""` opts out and keeps the `KEY-slug` name. The engine plans the
+name, the bot numbers the attempt, and `delegate-closeout --branch` checks the result: a head
+outside the scheme, or one carrying another slug, is `needs-decision` and is **never** sent back —
+`continue_task` inherits the branch, so there is nothing a resend could fix. The title is
+mechanical (`title_fix`) and is corrected with `gh pr edit --title`.
 
 **`idempotency_key` is per issue** (`<KEY>:agent`), because it is active-scoped per API client: one
 key shared by two issues would collapse them into a single task. A deliberate second run of a

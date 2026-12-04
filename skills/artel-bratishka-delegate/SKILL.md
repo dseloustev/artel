@@ -25,8 +25,10 @@ One call each; nothing is spawned on a guess.
 3. **The task surface** — `bratishka.spawn.adapter` is `"mcp"` with `spawn_task`, `get_task`,
    `get_task_result`, `continue_task` reachable, or `"client-api"` with `spawn.tokenEnv` exported.
    Prove it with one call before the first spawn.
-4. **The reviewer** — `bratishka.delegate.reviewerLogin`, or the requesting user's own login from
-   `gh api user --jq .login`. Never the ticket's reporter or assignee, never a guess.
+4. **The reviewer** — `bratishka.delegate.reviewerLogin` or nothing. Empty (the default) means
+   **no reviewer is requested**: do not resolve a login, do not run `gh api user`, and say so in
+   the report. A configured login is the only source — never the ticket's reporter or assignee,
+   never a guess.
 
 ## 1. Resolve the keys
 
@@ -47,12 +49,25 @@ Write both answers, keyed by issue key, to
 `.artel/run/bratishka/<date>/delegate/issues.json` and `transitions.json`. `<date>` is today's
 local date. These files are what the engine reads; nothing is re-fetched later in the run.
 
+Then gather the **gate** — what already exists for each key, before anything is spawned:
+
+- **open pull requests** — `gh pr list --repo <repo> --state open --json
+  number,title,headRefName,url --limit 200`, then keep the rows whose head branch or title carries
+  the key;
+- **tasks this run recorded** — call `list_tasks(limit=200)` once; a non-terminal entry
+  (`waiting`, `queued`, `active`) whose `task_id` is already in this run's table belongs to that
+  key.
+
+Write them as `gate.json`, keyed by issue key, plus `_batch`: every non-terminal task the listing
+carries that cannot be tied to a key, with its `task_id`, `status` and `initiator`.
+
 ## 3. Plan — the engine decides
 
 ```bash
 python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-plan --keys <KEY>[,<KEY>] \
   --issues .artel/run/bratishka/<date>/delegate/issues.json \
-  --transitions .artel/run/bratishka/<date>/delegate/transitions.json --json
+  --transitions .artel/run/bratishka/<date>/delegate/transitions.json \
+  --gate .artel/run/bratishka/<date>/delegate/gate.json --json
 ```
 
 `data.table` is one row per requested key — key, outcome, branch, the two moves, the reason.
@@ -60,9 +75,18 @@ python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-plan --keys <KEY>[,<KEY>] \
 key. `data.needs_confirmation` is true when the batch is larger than `delegate.maxBatch`.
 
 - **`ready`** — the key will be delegated; nothing to decide.
-- **`needs-decision`** — show `reason` and the `candidates` (transition → target status) and ask
-  which one to use. Never pick one yourself. A key that stays undecided is left out and reported.
+- **`blocked`** — an open pull request already carries the key (`data.rows[].prs`). Do not spawn;
+  show the pull requests and ask what to do. The skill can continue in that branch only through a
+  recorded task; otherwise the person closes the PR and a later run takes `-vN`.
+- **`needs-decision`** — show `reason` and the `candidates` (transition → target status) or the
+  running `data.rows[].tasks` and ask which one to use. Never pick one yourself. A key that stays
+  undecided is left out and reported.
 - **`invalid`** — the tracker returned no such issue; report it and leave it out.
+
+**Report `data.attribution_gap` once for the run**, before the table: every non-terminal task the
+listing carried that cannot be tied to a key, with its `initiator`, and the fact that the listing
+is the newest 200 tasks across all users. Say "none" when it is empty. It is a property of the
+run, never a per-key row.
 
 Then confirm once, unless `--yes`: **Delegate these N tickets?** — **Delegate them** / **Cancel**.
 With `--dry-run`, print the table and the spawn calls and stop: nothing was moved or spawned.
@@ -78,9 +102,21 @@ Then **spawn every task**, one `spawn_task` per ready key, all in one batch, pas
 `task_kind: "agent"`, `repo_url`, `base_ref`. Do **not** pass `head_ref` — the bot creates the
 branch and the pull request itself.
 
-Record each returned `task_id` against its key. A `deduplicated: true` answer means an existing
-task was reused; record it and move on. A failed spawn marks that key `spawn-failed` and leaves the
-ticket in its start status — the rest of the batch continues.
+Record each returned `task_id` against its key, write the answer to
+`.artel/run/bratishka/<date>/delegate/<KEY>.spawn.json`, and judge it:
+
+```bash
+python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-spawn --key <KEY> \
+  --recorded <the task_id this run already holds, or omit> \
+  --spawn .artel/run/bratishka/<date>/delegate/<KEY>.spawn.json --json
+```
+
+`new` means this run created the task: record its `task_id` and keep going. `retry` means a
+`deduplicated: true` answer returned the task this run already recorded — a normal retry, keep
+polling. `needs-decision` means the spawn was deduplicated into a task this run never recorded for
+the key: show both ids, mark the key `needs-decision` and do not poll or move it. A failed spawn
+marks that key `spawn-failed` and leaves the ticket in its start status — the rest of the batch
+continues.
 
 ## 5. Close out as tasks land
 
@@ -93,36 +129,55 @@ For each task that reaches a terminal state, independently of the others:
 1. **Find its pull request** — `gh pr list --repo <repo> --state open --json
    number,title,url,headRefName,author,body --limit 100`, matching a head branch or title that
    carries the key. The bot commits as `bratishka.botLogin`.
-2. **Request the reviewer** the moment the PR exists:
-   `gh pr edit <n> --add-reviewer <login>`, then re-read `reviewRequests`. A failed request is a
-   gap to report, never a silent success.
-3. **Write the facts** — `task.json` with the `get_task`/`get_task_result` answer and `pr.json`
-   with the normalized PR — and run:
+2. **Request the reviewer only when one is configured** — with
+   `bratishka.delegate.reviewerLogin` set: `gh pr edit <n> --add-reviewer <login>`, then re-read
+   `reviewRequests` and confirm the login is listed; a failed request is a gap to report, never a
+   silent success. Without it, request nobody and state that in the report.
+3. **Write the facts** — `task.json` with the `get_task`/`get_task_result` answer, and `pr.json`
+   with the normalized PR **including `head`, `title` and `reviewers`** (the logins from
+   `gh pr view <n> --json reviewRequests`) — and run:
 
    ```bash
    python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-closeout --key <KEY> \
      --task .artel/run/bratishka/<date>/delegate/<KEY>.task.json \
-     --pr .artel/run/bratishka/<date>/delegate/<KEY>.pr.json --json
+     --pr .artel/run/bratishka/<date>/delegate/<KEY>.pr.json \
+     --branch <the row's planned branch> [--reviewer <the configured login>] --json
    ```
 
-   `data.gaps` is what the bot got wrong, `data.send_back` whether to send it back, and
-   `data.gate_failed` says a failed task still delivered its pull request.
-4. **Send it back** on `send_back: true` with `continue_task(task_id, prompt)` — it forks the
+   `data.gaps` is what the bot got wrong, `data.send_back` whether to send it back,
+   `data.gate_failed` says a failed task still delivered its pull request, and
+   `data.branch_ok` / `data.branch_defect` say whether the head follows the scheme.
+4. **Stop on a branch defect** — `branch_defect` non-empty means the head is outside
+   `<prefix>/<KEY>-<slug>[-v<N>]`, carries another slug, or could not be read. Mark the key
+   `needs-decision`, leave the ticket in its start status, show the branch and the PR, and ask.
+   Never send it back (`send_back` is already false), never rename the branch, never close the PR.
+   A `-vN` attempt number is valid and is not a defect.
+5. **Send it back** on `send_back: true` with `continue_task(task_id, prompt)` — it forks the
    finished task with its history and branch, so the same pull request updates. The prompt names
    the gap verbatim and nothing else.
-5. **Move the ticket** to its `handoff` status, then comment the pull request URL on the ticket.
-   Both only for a delivered PR: a failed key stays in its start status.
+6. **Fix the title** when `title_fix` is not empty:
+   `gh pr edit <n> --title "<title_fix>"`, then re-read it. The title is mechanical; the branch is
+   not.
+7. **Move the ticket** to its `handoff` status, then comment the pull request URL on the ticket.
+   Both only for a delivered PR with no branch defect: a failed or stopped key stays in its start
+   status.
 
 ## 6. Report
 
 One row per **requested** key, in the order given — including the keys that never reached a task:
 key, moves applied, task id and status, outcome, pull request. Then per key: the conclusion quoted,
-the gap that was sent back and whether it closed, and what is left for a human (review, QA).
-Close with `data.counts` as one line.
+the gap that was sent back and whether it closed, the branch the bot created and whether it stayed
+in the scheme, whether a reviewer was requested (or that none was configured), and what is left for
+a human (review, QA). Lead with `data.attribution_gap`. Close with `data.counts` as one line.
 
 ## Hard rules
 
 - NEVER guess a key, a repository, a base branch, a status name or a reviewer login: ask.
+- NEVER resolve a reviewer login yourself: the configured login or nobody. Empty means no request
+  and no `gh api user`.
+- NEVER spawn a key the gate answered `blocked` or `needs-decision` for.
+- NEVER send back a pull request whose branch left the scheme: `continue_task` cannot rename a
+  branch, so a defect is a decision, not a resend.
 - NEVER pass `head_ref`; the bot must create the branch and the pull request.
 - NEVER share an idempotency key between two issues: `<KEY>:agent` is per issue, and one shared key
   silently collapses the batch into a single task.
@@ -141,7 +196,12 @@ Close with `data.counts` as one line.
 | Running one ticket end to end before the next | Batch by phase: gather all, move all, spawn all, then poll |
 | Spawning before the status moves | Move every ready ticket first, then spawn |
 | Picking a status when two matched | Show the candidates and ask |
-| Using the Jira reporter or assignee as reviewer | The requesting user's login, or `delegate.reviewerLogin` |
+| Using the Jira reporter or assignee as reviewer | Never resolve one: `delegate.reviewerLogin` or nobody |
+| Requesting a reviewer nobody configured | Empty means no request and no gap |
+| Spawning over an open PR or a running task | The gate answers `blocked` / `needs-decision`; show it and ask |
+| Adopting a deduplicated spawn this run never recorded | `delegate-spawn` answers `needs-decision`; show both ids |
+| Resending a PR whose branch is wrong | Stop it with `needs-decision`; a branch cannot be renamed |
+| Renaming a branch to fit the scheme | Only the title is mechanical (`title_fix`); the branch is a human call |
 | Looking for a reviewer parameter on `spawn_task` | There is none: `gh pr edit --add-reviewer` |
 | Re-spawning for a follow-up | `continue_task` on the finished task |
 | Waiting for the whole batch before a handoff | Close out each key as its own task lands |
@@ -157,8 +217,9 @@ Close with `data.counts` as one line.
 | `<prefix>jira_get_transitions` | The transitions available from the current status |
 | `<prefix>jira_transition_issue` | Apply a resolved move |
 | `<prefix>jira_add_comment` | Record the pull request on the ticket |
-| `delegate-plan` | Outcomes, moves, prompts and spawn arguments from the gathered facts |
-| `delegate-closeout` | One finished task's outcome, gaps and send-back flag |
+| `delegate-plan` | Outcomes, moves, prompts and spawn arguments from the gathered facts; `--gate` refuses a key an open PR or a recorded task already owns |
+| `delegate-spawn` | One `spawn_task` answer judged against the task this run recorded (`new` / `retry` / `needs-decision`) |
+| `delegate-closeout` | One finished task's outcome, gaps, send-back flag, and the branch/title check (`--branch`, `--reviewer`) |
 | `spawn_task` | Start one coder task per issue, never with `head_ref` |
 | `get_task` / `get_task_result` | Poll a round, then read the authoritative outcome |
 | `continue_task` | Send a finished task back with the gaps |

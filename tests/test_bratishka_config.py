@@ -120,3 +120,16 @@ class TestTemplates(unittest.TestCase):
             cfg.testing_date('whatever', 'feature/testing-03-11-26', block),
             date(2026, 11, 3))
         self.assertIsNone(cfg.testing_date('Testing 02.11.26', 'testing/x', block))
+
+
+class TestBranchPrefix(ConfigCase):
+    def test_an_unknown_prefix_is_refused(self):
+        self.write({'bratishka': {'delegate': {'branchPrefix': 'topic'}}})
+        with self.assertRaises(cfg.ConfigError) as ctx:
+            cfg.load(self.repo.name)
+        self.assertEqual(ctx.exception.kind, 'invalid_config')
+
+    def test_the_documented_prefixes_are_accepted(self):
+        for value in ('', 'auto', 'feature', 'bugfix'):
+            self.write({'bratishka': {'delegate': {'branchPrefix': value}}})
+            self.assertEqual(cfg.load(self.repo.name)['delegate']['branchPrefix'], value)

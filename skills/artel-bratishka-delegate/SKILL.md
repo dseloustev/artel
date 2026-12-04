@@ -51,9 +51,11 @@ local date. These files are what the engine reads; nothing is re-fetched later i
 
 Then gather the **gate** — what already exists for each key, before anything is spawned:
 
-- **open pull requests** — `gh pr list --repo <repo> --state open --json
-  number,title,headRefName,url --limit 200`, then keep the rows whose head branch or title carries
-  the key;
+- **open pull requests** — `gh pr list --repo <repo> --state open --search "<KEY> in:title,head"
+  --json number,title,headRefName,url --limit 200`, then keep the rows whose head branch or title
+  carries the key as a whole token. A read that fails, or that comes back at the limit and may be
+  truncated, is not a clear gate: mark those keys `blocked` and say the lookup was incomplete.
+  An unread gate is never a clear gate.
 - **tasks this run recorded** — call `list_tasks(limit=200)` once; a non-terminal entry
   (`waiting`, `queued`, `active`) whose `task_id` is already in this run's table belongs to that
   key.
@@ -102,21 +104,21 @@ Then **spawn every task**, one `spawn_task` per ready key, all in one batch, pas
 `task_kind: "agent"`, `repo_url`, `base_ref`. Do **not** pass `head_ref` — the bot creates the
 branch and the pull request itself.
 
-Record each returned `task_id` against its key, write the answer to
-`.artel/run/bratishka/<date>/delegate/<KEY>.spawn.json`, and judge it:
+Write the answer to `.artel/run/bratishka/<date>/delegate/<KEY>.spawn.json` and judge it against
+the task id this run already holds for the key — **before** recording anything:
 
 ```bash
 python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-spawn --key <KEY> \
-  --recorded <the task_id this run already holds, or omit> \
+  --recorded <the task id this run already holds for the key, or omit> \
   --spawn .artel/run/bratishka/<date>/delegate/<KEY>.spawn.json --json
 ```
 
-`new` means this run created the task: record its `task_id` and keep going. `retry` means a
-`deduplicated: true` answer returned the task this run already recorded — a normal retry, keep
-polling. `needs-decision` means the spawn was deduplicated into a task this run never recorded for
-the key: show both ids, mark the key `needs-decision` and do not poll or move it. A failed spawn
-marks that key `spawn-failed` and leaves the ticket in its start status — the rest of the batch
-continues.
+Record the returned id only when the answer is `new`: a `deduplicated: true` answer compared with
+the id you already hold is the only `retry`, and recording first would make every surprise task
+look like one. `needs-decision` means the spawn was deduplicated into a task this run never
+recorded for the key: show both ids, mark the key `needs-decision` and do not poll or move it. A
+failed spawn marks that key `spawn-failed` and leaves the ticket in its start status — the rest of
+the batch continues.
 
 ## 5. Close out as tasks land
 
@@ -130,12 +132,13 @@ For each task that reaches a terminal state, independently of the others:
    number,title,url,headRefName,author,body --limit 100`, matching a head branch or title that
    carries the key. The bot commits as `bratishka.botLogin`.
 2. **Request the reviewer only when one is configured** — with
-   `bratishka.delegate.reviewerLogin` set: `gh pr edit <n> --add-reviewer <login>`, then re-read
-   `reviewRequests` and confirm the login is listed; a failed request is a gap to report, never a
-   silent success. Without it, request nobody and state that in the report.
+   `bratishka.delegate.reviewerLogin` set: `gh pr edit <n> --repo <repo> --add-reviewer <login>`,
+   then re-read `gh pr view <n> --repo <repo> --json reviewRequests` and confirm the login is
+   listed; a failed request is a gap to report, never a silent success. Without it, request nobody
+   and state that in the report.
 3. **Write the facts** — `task.json` with the `get_task`/`get_task_result` answer, and `pr.json`
    with the normalized PR **including `head`, `title` and `reviewers`** (the logins from
-   `gh pr view <n> --json reviewRequests`) — and run:
+   `gh pr view <n> --repo <repo> --json reviewRequests`) — and run:
 
    ```bash
    python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-closeout --key <KEY> \
@@ -156,8 +159,8 @@ For each task that reaches a terminal state, independently of the others:
    finished task with its history and branch, so the same pull request updates. The prompt names
    the gap verbatim and nothing else.
 6. **Fix the title** when `title_fix` is not empty:
-   `gh pr edit <n> --title "<title_fix>"`, then re-read it. The title is mechanical; the branch is
-   not.
+   `gh pr edit <n> --repo <repo> --title "<title_fix>"`, then re-read it. The title is mechanical;
+   the branch is not.
 7. **Move the ticket** to its `handoff` status, then comment the pull request URL on the ticket.
    Both only for a delivered PR with no branch defect: a failed or stopped key stays in its start
    status.
@@ -168,7 +171,7 @@ One row per **requested** key, in the order given — including the keys that ne
 key, moves applied, task id and status, outcome, pull request. Then per key: the conclusion quoted,
 the gap that was sent back and whether it closed, the branch the bot created and whether it stayed
 in the scheme, whether a reviewer was requested (or that none was configured), and what is left for
-a human (review, QA). Lead with `data.attribution_gap`. Close with `data.counts` as one line.
+a human (review, QA). Close with `data.counts` as one line.
 
 ## Hard rules
 

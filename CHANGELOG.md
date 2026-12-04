@@ -18,13 +18,16 @@ All notable changes to this project are documented here. The format follows
   (default `"auto"`) plans `feature/<KEY>-<slug>[-v<N>]` — `bugfix` for a defect issue type — with
   a 2–5 word slug; `""` opts out and keeps the old `KEY-slug` name. The prompt carries the `-vN`
   numbering rule, and `delegate-closeout --branch` validates the bot's head: an 8-hex
-  `task_marker` tail or another slug is `needs-decision` and is never sent back, because
-  `continue_task` inherits the branch. A wrong title comes back as `title_fix`.
+  `task_marker` tail, another slug, or a planned name that does not parse is `needs-decision` and
+  is never sent back, because `continue_task` inherits the branch. A wrong title comes back as
+  `title_fix`.
 - **Nothing spawns over an existing PR or a running task.** `delegate-plan --gate <file>` takes the
   open pull requests and recorded tasks the skill read; an open PR is `blocked`, a recorded task is
-  `needs-decision`, and both keep the key out of `spawn_calls`. Non-terminal tasks the run cannot
-  tie to a key are reported once as `attribution_gap`. `delegate-spawn` judges a
-  `deduplicated: true` answer against the recorded task id instead of adopting whatever it returned.
+  `needs-decision`, and both keep the key out of `spawn_calls`. A gate file that is not a JSON
+  object, or whose per-key entries are malformed, is `invalid_config` — a typo cannot turn the gate
+  off. Non-terminal tasks the run cannot tie to a key are reported once as `attribution_gap`.
+  `delegate-spawn` judges a `deduplicated: true` answer against the task id the run recorded, and
+  refuses an answer with no `task_id`.
 - **The testing branch proves its history and its tree.** Before pushing, `testing-pr-local`
   rejects a branch carrying anything but one merge commit per source PR (`history_dirty`) and a
   worktree a verification command changed (`worktree_dirty`), keeping the worktree for inspection.

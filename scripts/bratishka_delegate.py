@@ -35,6 +35,9 @@ BRANCH_RE = re.compile(
     r'(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)$')
 TAIL_RE = re.compile(r'^(?P<key>[A-Z][A-Z0-9]*-\d+)-(?P<rest>.+)$')
 ATTEMPT_RE = re.compile(r'^v(?P<number>[2-9]|[1-9][0-9]+)$')
+VERSION_RE = re.compile(r'^v\d+$')
+# The 8-hex task marker the bot appends to a branch it cannot rename away.
+MARKER_RE = re.compile(r'^[0-9a-f]{8}$')
 # An issue type that names a defect takes the `bugfix` prefix.
 DEFECT_RE = re.compile(r'^(bug|defect|error)', re.IGNORECASE)
 DEFECT_WORDS = ('ошибка', 'дефект')
@@ -86,16 +89,21 @@ If anything in the ticket is ambiguous, pick the most reasonable reading, implem
 the assumption in the pull-request description. Do not stop to ask questions.
 '''
 
-# The scheme bullet a prompt carries when the branch is prefixed; close-out checks it.
+# The scheme bullet a prompt carries; `{scheme}` is the row's own prefix, or none.
 BRANCH_RULE = '''\
-- The branch must match `<prefix>/<KEY>-<slug>[-v<N>]` exactly: `feature` for a task or a
-  feature, `bugfix` for a defect; 2-5 lowercase English words in the slug; `-vN` only for a
-  later attempt (`N >= 2`, no leading zero). No other suffix -- no task id, hash, timestamp
+- The branch must match `{scheme}` exactly: 2-5 lowercase English words in the slug; `-vN` only
+  for a later attempt (`N >= 2`, no leading zero). No other suffix -- no task id, hash, timestamp
   or random tail. When the base name is taken by a branch whose pull request is closed or
   cancelled, or by a branch with no pull request, take the next attempt number; never
   force-push, rename or reuse another branch, and when no rule gives a free name, stop and
   report instead of inventing a tail.
 '''
+
+
+def branch_rule(prefix):
+    """The scheme bullet for one row: its actual prefix, `''` when the prefix is off."""
+    scheme = '{}<KEY>-<slug>[-v<N>]'.format(prefix + '/' if prefix else '')
+    return BRANCH_RULE.format(scheme=scheme)
 
 
 def parse_keys(values):
@@ -268,6 +276,13 @@ def needs_confirmation(rows, max_batch):
     return len(ready) > limit
 
 
+def _reviewer_line(reviewer):
+    """The reviewer bullet one prompt carries, or `''` when nobody is configured."""
+    if not reviewer:
+        return ''
+    return '- Request {} as the reviewer on the pull request.\n'.format(reviewer)
+
+
 def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
                   branch_rule=''):
     """The values `PROMPT_TEMPLATE` fills, one dict per issue."""
@@ -279,8 +294,7 @@ def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
         'key': key,
         'language': language or 'en',
         'repo': repo,
-        'reviewer_line': ('- Request {} as the reviewer on the pull request.\n'.format(reviewer)
-                          if reviewer else ''),
+        'reviewer_line': _reviewer_line(reviewer),
         'summary': facts['summary'],
         'title': title,
         'url': facts['url'] or 'not provided',
@@ -295,12 +309,16 @@ def compose_prompt(values):
 def slug(text, limit=5):
     """A short lower-case slug from a ticket summary, never shorter than two words.
 
-    The scheme wants 2-5 words, so a one-word summary is padded with `change`
-    rather than producing a branch its own close-out would reject.
+    The scheme wants 2-5 words and reads a trailing `-vN` as an attempt number, so a
+    short summary is padded and a version-looking or marker-looking last word is
+    replaced: a branch the planner writes must always parse as itself, with no
+    attempt and no marker tail.
     """
     words = re.findall(r'[a-z0-9]+', _norm(text))[:limit]
-    if len(words) < 2:
+    while len(words) < 2:
         words.append('change')
+    if VERSION_RE.match(words[-1]) or MARKER_RE.match(words[-1]):
+        words[-1] = 'change'
     return '-'.join(words)
 
 
@@ -337,9 +355,9 @@ def parse_branch(name):
 
     `prefix` is `''` when the branch carries none. The attempt number is the
     trailing `-vN` with `N >= 2` and no leading zero; `-v1` and `-v01` are
-    invalid, not slug words. A tail that merely looks like another slug word --
-    the 8-hex `task_marker`, say -- parses, and close-out catches it by
-    comparing the slug with the planned one.
+    invalid, not slug words. An 8-hex tail is the bot's task marker and is
+    invalid too. A tail that merely looks like another slug word parses, and
+    close-out catches it by comparing the slug with the planned one.
     """
     match = BRANCH_RE.match(str(name or ''))
     if match is None:
@@ -352,6 +370,8 @@ def parse_branch(name):
             return None
         attempt = int(number.group('number'))
         parts = parts[:-1]
+    if MARKER_RE.match(parts[-1]):
+        return None
     if not 2 <= len(parts) <= 5:
         return None
     return {'prefix': match.group('prefix') or '', 'key': match.group('key'),
@@ -376,9 +396,11 @@ def _branch_gap(pr, expected_branch):
     if found is None:
         return False, ('the head branch {!r} is not '
                        '<prefix>/<KEY>-<slug>[-v<N>]').format(head), ''
-    if wanted is not None and (found['prefix'] != wanted['prefix']
-                               or found['key'] != wanted['key']
-                               or found['slug'] != wanted['slug']):
+    if wanted is None:
+        return False, ('the planned branch {!r} is not '
+                       '<prefix>/<KEY>-<slug>[-v<N>]').format(expected_branch), ''
+    if (found['prefix'] != wanted['prefix'] or found['key'] != wanted['key']
+            or found['slug'] != wanted['slug']):
         return False, 'the head branch {!r} is not the planned {!r}'.format(
             head, expected_branch), ''
     expected_title = title_from_branch(head)
@@ -412,8 +434,9 @@ def closeout(key, task, pr, expect_reviewer='', expected_branch=''):
             gaps.append('the pull-request body is empty')
         if expect_reviewer:
             reviewers = pr.get('reviewers')
-            reviewers = [str(login) for login in reviewers] if isinstance(reviewers, list) else []
-            if expect_reviewer not in reviewers:
+            reviewers = ([str(login).lower() for login in reviewers]
+                         if isinstance(reviewers, list) else [])
+            if expect_reviewer.lower() not in reviewers:
                 gaps.append('the reviewer {} is not requested'.format(expect_reviewer))
         branch_ok, branch_defect, title_fix = _branch_gap(pr, expected_branch)
     if status == 'completed':
@@ -513,7 +536,7 @@ def plan(config, keys, issues, transitions, day, repo='', language='en', gate=No
         prefix = branch_prefix(facts, prefix_config)
         branch, title = branch_and_title(key, facts, prefix)
         values = prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
-                               branch_rule=BRANCH_RULE if prefix else '')
+                               branch_rule=branch_rule(prefix))
         rows.append(batch_row(key, 'ready', current=facts['current'], branch=branch,
                               title=title, start=moves['start'], handoff=moves['handoff']))
         spawn_calls.append({

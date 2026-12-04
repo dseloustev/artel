@@ -140,6 +140,30 @@ class LocalCase(RepoFixture, unittest.TestCase):
         self.assertNotIn('error', out)
 
 
+    def test_a_verification_command_that_commits_stops_before_the_push(self):
+        gh = FakeGh()
+        tasks = [{'number': 1, 'head': 'f1', 'title': 'T'}]
+        out = bratishka.local_build(
+            str(self.work), str(self.root / 'wt-commit'), 'feature/testing-03-11-29',
+            'master', tasks, 'body', gh, verify_commands=[
+                'git -c user.email=t@t -c user.name=t commit --allow-empty -m x'])
+        self.assertEqual(out['error']['kind'], 'history_dirty')
+        self.assertEqual(gh.created, [])
+
+    def test_a_base_the_branch_does_not_reach_is_an_error(self):
+        with self.assertRaises(bratishka.BuildError):
+            bratishka.merge_history(str(self.work), 'no-such-branch', 0)
+
+    def test_a_one_shot_task_iterator_is_consumed_once(self):
+        gh = FakeGh()
+        tasks = iter([{'number': 1, 'head': 'f1', 'title': 'T'}])
+        out = bratishka.local_build(
+            str(self.work), str(self.root / 'wt-iter'), 'feature/testing-03-11-30',
+            'master', tasks, 'body', gh)
+        self.assertNotIn('error', out)
+        self.assertEqual(len(gh.created), 1)
+
+
 class CliGh(FakeGh):
     """A `gh` double for the command: one reviewed source PR, checks unknown."""
 
@@ -345,4 +369,12 @@ class LocalCommandCase(RepoFixture, unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out['error']['kind'], 'worktree_exists')
         self.assertIn(str(self.worktree), out['error']['message'])
+        self.assertEqual(gh.created, [])
+
+    def test_a_worktree_the_verification_changed_exits_two(self):
+        self.write_config(['touch dirty.txt'])
+        gh = CliGh([source_pr()])
+        code, out = self.run_cli(gh, '--yes', '--json')
+        self.assertEqual(code, 2)
+        self.assertEqual(out['error']['kind'], 'worktree_dirty')
         self.assertEqual(gh.created, [])

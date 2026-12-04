@@ -57,6 +57,8 @@ DEFAULTS = {
 }
 
 SPAWN_ADAPTERS = ('manual', 'client-api', 'mcp')
+# `auto` derives the prefix from the issue type; `''` keeps the pre-scheme name.
+BRANCH_PREFIXES = ('', 'auto', 'feature', 'bugfix')
 REPO_RE = re.compile(r'[^\s/]+/[^\s/]+')
 TEMPLATE_TOKEN_RE = re.compile(r'\{(?:yyyy|yy|dd|mm)\}')
 # Longest token first so `{yyyy}` is never mistaken for `{yy}` plus text.
@@ -169,6 +171,12 @@ def _validate(block):
     max_batch = block['delegate']['maxBatch']
     if isinstance(max_batch, bool) or not isinstance(max_batch, int) or max_batch < 1:
         _refuse('bratishka.delegate.maxBatch', 'a positive integer', max_batch)
+    if block['delegate']['branchPrefix'] not in BRANCH_PREFIXES:
+        raise ConfigError(
+            'invalid_config',
+            'bratishka.delegate.branchPrefix is not one of {}: {!r}'.format(
+                ', '.join(repr(value) for value in BRANCH_PREFIXES),
+                block['delegate']['branchPrefix']))
 
     _string(block['return']['status'], 'bratishka.return.status')
     for key in ('addLabels', 'removeLabels'):

@@ -152,6 +152,59 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(table[0][3], '721 -> In Development')
 
 
+class TestBranchScheme(unittest.TestCase):
+    def plan_for(self, kind='Task', **delegate_values):
+        payload = issue()
+        payload['fields']['issuetype'] = {'name': kind}
+        return delegate.plan(config(**delegate_values), ['PROJ-1'], {'PROJ-1': payload},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+
+    def test_the_branch_carries_the_prefix_and_the_title_drops_it(self):
+        row = self.plan_for()['rows'][0]
+        self.assertEqual(row['branch'], 'feature/PROJ-1-add-csv-export')
+        self.assertEqual(row['title'], 'PROJ-1 add csv export')
+
+    def test_a_bug_takes_the_bugfix_prefix(self):
+        self.assertEqual(self.plan_for('Bug')['rows'][0]['branch'],
+                         'bugfix/PROJ-1-add-csv-export')
+
+    def test_an_empty_prefix_keeps_the_pre_scheme_name(self):
+        self.assertEqual(self.plan_for(branchPrefix='')['rows'][0]['branch'],
+                         'PROJ-1-add-csv-export')
+
+    def test_a_one_word_summary_still_makes_a_two_word_slug(self):
+        payload = issue(summary='Login')
+        payload['fields']['issuetype'] = {'name': 'Task'}
+        data = delegate.plan(config(), ['PROJ-1'], {'PROJ-1': payload},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+        self.assertEqual(data['rows'][0]['branch'], 'feature/PROJ-1-login-change')
+        self.assertIsNotNone(delegate.parse_branch(data['rows'][0]['branch']))
+
+    def test_the_prompt_carries_the_scheme_and_the_numbering_rule(self):
+        prompt = ' '.join(self.plan_for()['spawn_calls'][0]['prompt'].split())
+        self.assertIn('`<prefix>/<KEY>-<slug>[-v<N>]`', prompt)
+        self.assertIn('next attempt number', prompt)
+        self.assertIn('stop and report instead of inventing a tail', prompt)
+
+    def test_parse_branch_accepts_the_scheme(self):
+        found = delegate.parse_branch('feature/AW-1-add-swap-fee')
+        self.assertEqual((found['prefix'], found['key'], found['slug'], found['attempt']),
+                         ('feature', 'AW-1', 'add-swap-fee', None))
+        self.assertEqual(delegate.parse_branch('feature/AW-1-add-button-v3')['attempt'], 3)
+        self.assertEqual(delegate.parse_branch('bugfix/AW-12-null-fee-label')['prefix'], 'bugfix')
+
+    def test_parse_branch_rejects_every_other_tail(self):
+        for bad in ('feature/AW-1-add-button-v1', 'feature/AW-1-add-button-v01',
+                    'feature/AW-1-one', 'feature/AW-1-a-b-c-d-e-f',
+                    'feature/AW-1-Add-Fee', 'feature/AW-1-add--fee', 'feature/AW-1-',
+                    'AW-1', 'feature/AW-1-add-fee/'):
+            self.assertIsNone(delegate.parse_branch(bad), bad)
+
+    def test_the_title_keeps_the_key_and_spells_the_attempt_number(self):
+        self.assertEqual(delegate.title_from_branch('feature/AW-123-add-button-v2'),
+                         'AW-123 add button v2')
+
+
 class TestNoDefaultReviewer(unittest.TestCase):
     def prompt(self, **delegate_values):
         data = delegate.plan(config(**delegate_values), ['PROJ-1'], {'PROJ-1': issue()},

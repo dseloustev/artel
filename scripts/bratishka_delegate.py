@@ -28,6 +28,17 @@ INTENTS = ('start', 'handoff')
 ROLLBACK_RE = re.compile(r'^(back|reopen|return|revert)\b', re.IGNORECASE)
 ROLLBACK_WORDS = ('вернуть', 'назад', 'открыть заново')
 
+# The one branch scheme: `<prefix>/<KEY>-<slug>[-v<N>]` -- docs/bratishka-duty.md.
+BRANCH_RE = re.compile(
+    r'^(?:(?P<prefix>feature|bugfix)/)?'
+    r'(?P<key>[A-Z][A-Z0-9]*-\d+)-'
+    r'(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)$')
+TAIL_RE = re.compile(r'^(?P<key>[A-Z][A-Z0-9]*-\d+)-(?P<rest>.+)$')
+ATTEMPT_RE = re.compile(r'^v(?P<number>[2-9]|[1-9][0-9]+)$')
+# An issue type that names a defect takes the `bugfix` prefix.
+DEFECT_RE = re.compile(r'^(bug|defect|error)', re.IGNORECASE)
+DEFECT_WORDS = ('ошибка', 'дефект')
+
 # The alias lists of docs/tracker-status.md, in that file's precedence order.
 INTENT_ALIASES = {
     'start': ('in progress', 'in development', 'in work', 'doing', 'start progress',
@@ -73,6 +84,17 @@ Constraints
 
 If anything in the ticket is ambiguous, pick the most reasonable reading, implement it, and state
 the assumption in the pull-request description. Do not stop to ask questions.
+'''
+
+# The scheme bullet a prompt carries when the branch is prefixed; close-out checks it.
+BRANCH_RULE = '''\
+- The branch must match `<prefix>/<KEY>-<slug>[-v<N>]` exactly: `feature` for a task or a
+  feature, `bugfix` for a defect; 2-5 lowercase English words in the slug; `-vN` only for a
+  later attempt (`N >= 2`, no leading zero). No other suffix -- no task id, hash, timestamp
+  or random tail. When the base name is taken by a branch whose pull request is closed or
+  cancelled, or by a branch with no pull request, take the next attempt number; never
+  force-push, rename or reuse another branch, and when no rule gives a free name, stop and
+  report instead of inventing a tail.
 '''
 
 
@@ -181,12 +203,14 @@ def issue_facts(issue):
     status = fields.get('status') if isinstance(fields.get('status'), dict) else {}
     category = status.get('statusCategory') if isinstance(status.get('statusCategory'),
                                                           dict) else {}
+    kind = fields.get('issuetype') if isinstance(fields.get('issuetype'), dict) else {}
     done = _norm(category.get('key')) == 'done'
     return {
         'summary': str(fields.get('summary') or '').strip(),
         'description': str(fields.get('description') or '').strip(),
         'url': str(issue.get('url') or issue.get('self') or '').strip(),
         'current': str(status.get('name') or '').strip(),
+        'type': str(kind.get('name') or '').strip(),
         'done': done,
     }
 
@@ -246,15 +270,69 @@ def compose_prompt(values):
 
 
 def slug(text, limit=5):
-    """A short lower-case slug from a ticket summary, never empty."""
-    words = re.findall(r'[a-z0-9]+', _norm(text))
-    return '-'.join(words[:limit]) or 'change'
+    """A short lower-case slug from a ticket summary, never shorter than two words.
+
+    The scheme wants 2-5 words, so a one-word summary is padded with `change`
+    rather than producing a branch its own close-out would reject.
+    """
+    words = re.findall(r'[a-z0-9]+', _norm(text))[:limit]
+    if len(words) < 2:
+        words.append('change')
+    return '-'.join(words)
 
 
-def branch_and_title(key, facts):
+def branch_prefix(facts, configured='auto'):
+    """The prefix one issue's branch takes: explicit, derived from its type, or none."""
+    configured = str(configured or '').strip().strip('/')
+    if not configured:
+        return ''
+    if configured != 'auto':
+        return configured
+    kind = _norm(facts.get('type'))
+    defect = DEFECT_RE.match(kind) is not None or any(word in kind for word in DEFECT_WORDS)
+    return 'bugfix' if defect else 'feature'
+
+
+def title_from_branch(branch):
+    """The pull-request title a branch implies: prefix dropped, hyphens to spaces."""
+    tail = branch.split('/', 1)[1] if '/' in branch else branch
+    match = TAIL_RE.match(tail)
+    if match is None:
+        return tail.replace('-', ' ')
+    return '{} {}'.format(match.group('key'), match.group('rest').replace('-', ' '))
+
+
+def branch_and_title(key, facts, prefix=''):
     """The branch and pull-request title one issue's task is asked to use."""
-    name = slug(facts['summary'])
-    return '{}-{}'.format(key, name), '{} {}'.format(key, name.replace('-', ' '))
+    name = '{}-{}'.format(key, slug(facts['summary']))
+    branch = '{}/{}'.format(prefix, name) if prefix else name
+    return branch, title_from_branch(branch)
+
+
+def parse_branch(name):
+    """`(prefix, key, slug, attempt)` from a branch name, or None when it is invalid.
+
+    `prefix` is `''` when the branch carries none. The attempt number is the
+    trailing `-vN` with `N >= 2` and no leading zero; `-v1` and `-v01` are
+    invalid, not slug words. A tail that merely looks like another slug word --
+    the 8-hex `task_marker`, say -- parses, and close-out catches it by
+    comparing the slug with the planned one.
+    """
+    match = BRANCH_RE.match(str(name or ''))
+    if match is None:
+        return None
+    parts = match.group('slug').split('-')
+    attempt = None
+    if re.match(r'^v\d+$', parts[-1]):
+        number = ATTEMPT_RE.match(parts[-1])
+        if number is None:
+            return None
+        attempt = int(number.group('number'))
+        parts = parts[:-1]
+    if not 2 <= len(parts) <= 5:
+        return None
+    return {'prefix': match.group('prefix') or '', 'key': match.group('key'),
+            'slug': '-'.join(parts), 'attempt': attempt}
 
 
 def closeout(key, task, pr, expect_reviewer=''):
@@ -319,6 +397,8 @@ def plan(config, keys, issues, transitions, day, repo='', language='en'):
     delegate = config.get('delegate') if isinstance(config.get('delegate'), dict) else {}
     repo = repo or str(config.get('repo') or '')
     reviewer = str(delegate.get('reviewerLogin') or '')
+    prefix_config = delegate.get('branchPrefix')
+    prefix_config = 'auto' if prefix_config is None else str(prefix_config)
     base_ref = str(config.get('baseRef') or '')
     max_batch = delegate.get('maxBatch')
     rows = []
@@ -350,8 +430,10 @@ def plan(config, keys, issues, transitions, day, repo='', language='en'):
                                   reason='{}: {}'.format(intent, blocked['reason']),
                                   candidates=blocked['candidates']))
             continue
-        branch, title = branch_and_title(key, facts)
-        values = prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language)
+        prefix = branch_prefix(facts, prefix_config)
+        branch, title = branch_and_title(key, facts, prefix)
+        values = prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
+                               branch_rule=BRANCH_RULE if prefix else '')
         rows.append(batch_row(key, 'ready', current=facts['current'], branch=branch,
                               title=title, start=moves['start'], handoff=moves['handoff']))
         spawn_calls.append({

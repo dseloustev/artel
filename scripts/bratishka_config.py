@@ -46,6 +46,7 @@ DEFAULTS = {
         'startStatus': '',
         'handoffStatus': '',
         'reviewerLogin': '',
+        'branchPrefix': 'auto',
         'maxBatch': 5,
     },
     'return': {
@@ -163,7 +164,7 @@ def _validate(block):
                 block['testingPr']['deleteBranchOnCancel'])
     _string(block['testingPr']['bodyFile'], 'bratishka.testingPr.bodyFile')
 
-    for key in ('startStatus', 'handoffStatus', 'reviewerLogin'):
+    for key in ('startStatus', 'handoffStatus', 'reviewerLogin', 'branchPrefix'):
         _string(block['delegate'][key], 'bratishka.delegate.' + key)
     max_batch = block['delegate']['maxBatch']
     if isinstance(max_batch, bool) or not isinstance(max_batch, int) or max_batch < 1:

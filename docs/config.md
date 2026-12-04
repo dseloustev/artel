@@ -162,6 +162,7 @@ placeholder the init interview replaces.
       "startStatus": "",
       "handoffStatus": "",
       "reviewerLogin": "",
+      "branchPrefix": "auto",
       "maxBatch": 5
     },
     "return": {
@@ -646,6 +647,7 @@ router whether those two routes are live.
 | `bratishka.delegate.startStatus` | string | `""` | The status name meaning "work has started", matched **exactly** against the available transitions. Empty: resolve the `start` intent from the alias lists in [tracker-status.md](tracker-status.md). An explicit value never falls back to an alias. | `delegate` |
 | `bratishka.delegate.handoffStatus` | string | `""` | The status name meaning "ready for review". Empty: resolve the `handoff` intent from the same alias lists. A project with no such status is asked about, never guessed. | `delegate` |
 | `bratishka.delegate.reviewerLogin` | string | `""` | GitHub login requested as reviewer on every delegated pull request. **Empty (the default): no reviewer is requested and no login is resolved** — never `gh api user`, never the ticket's reporter or assignee. A configured login is the only source; a missing one is a gap closeout reports. | `delegate` |
+| `bratishka.delegate.branchPrefix` | string | `"auto"` | `"auto"` \| `"feature"` \| `"bugfix"` \| `""`. `"auto"` derives `bugfix` from a defect issue type and `feature` otherwise; an explicit value is used verbatim; `""` disables the prefix and keeps the `KEY-slug` name. The planned branch is `<prefix>/<KEY>-<slug>[-v<N>]` and `delegate-closeout --branch` checks the bot's head against it. | `delegate` |
 | `bratishka.delegate.maxBatch` | integer | `5` | A batch larger than this is reported with its count and asked about before spawning: each issue is a full agent run. | `delegate` |
 | `bratishka.return.status` | string | `""` | The status name a handed-back task goes to, matched **exactly** against the available transitions. Empty: resolve the `return` intent from the alias lists in [tracker-status.md](tracker-status.md). An explicit value never falls back to an alias. | `return-to-human` |
 | `bratishka.return.addLabels` | array of strings | `["human-only"]` | Labels the hand-back adds to the ticket: the marker that stops the task being read as bot work. A label the ticket already carries is reported and not re-added; a blank label is `invalid_config`. | `return-to-human` |
@@ -802,6 +804,7 @@ A hypothetical TypeScript project tracked in Jira, shipped through GitHub:
       "startStatus": "In Progress",
       "handoffStatus": "Code Review",
       "reviewerLogin": "",
+      "branchPrefix": "auto",
       "maxBatch": 5
     }
   }

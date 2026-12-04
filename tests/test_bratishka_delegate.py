@@ -152,6 +152,25 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(table[0][3], '721 -> In Development')
 
 
+class TestNoDefaultReviewer(unittest.TestCase):
+    def prompt(self, **delegate_values):
+        data = delegate.plan(config(**delegate_values), ['PROJ-1'], {'PROJ-1': issue()},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+        return data, data['spawn_calls'][0]['prompt']
+
+    def test_no_login_means_no_reviewer_sentence(self):
+        data, prompt = self.prompt()
+        self.assertEqual(data['reviewer'], '')
+        self.assertNotIn('as the reviewer', prompt)
+        self.assertNotIn('requesting user', prompt)
+        self.assertIn('Do not put anyone in the assignees', prompt)
+
+    def test_an_explicit_login_is_the_only_reviewer_source(self):
+        data, prompt = self.prompt(reviewerLogin='octocat')
+        self.assertEqual(data['reviewer'], 'octocat')
+        self.assertIn('Request octocat as the reviewer on the pull request.', prompt)
+
+
 class TestCloseout(unittest.TestCase):
     def test_a_red_gate_with_a_pull_request_is_delivered(self):
         task = {'status': 'failed',

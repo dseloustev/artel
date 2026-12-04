@@ -63,9 +63,9 @@ Constraints
   evidence, the reason it cannot be fixed here, and the follow-up; label the shipped change a
   mitigation.
 - Create the branch `{branch}` and open the pull request with the title `{title}`.
-- Fill the pull-request description from the repository's own template, in {language}: keep its
+{branch_rule}- Fill the pull-request description from the repository's own template, in {language}: keep its
   headings, order and checklists, and replace every placeholder with real content.
-- Request {reviewer} as a reviewer. Do not set an assignee on the pull request.
+{reviewer_line}- Do not put anyone in the assignees — not on the pull request and not on the ticket.
 - Follow the repository's `AGENTS.md` and its documented conventions.
 - Keep the change scoped to this ticket; no drive-by refactors.
 - Run the repository's documented verification commands before pushing.
@@ -221,16 +221,19 @@ def needs_confirmation(rows, max_batch):
     return len(ready) > limit
 
 
-def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language):
+def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
+                  branch_rule=''):
     """The values `PROMPT_TEMPLATE` fills, one dict per issue."""
     return {
         'base_ref': base_ref or 'the repository default',
         'branch': branch,
+        'branch_rule': branch_rule,
         'description': facts['description'] or 'Not provided in the tracker.',
         'key': key,
         'language': language or 'en',
         'repo': repo,
-        'reviewer': reviewer or 'the requesting user',
+        'reviewer_line': ('- Request {} as the reviewer on the pull request.\n'.format(reviewer)
+                          if reviewer else ''),
         'summary': facts['summary'],
         'title': title,
         'url': facts['url'] or 'not provided',

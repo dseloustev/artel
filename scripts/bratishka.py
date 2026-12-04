@@ -100,6 +100,8 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
        bratishka.py delegate-closeout --key <KEY> [--task <file>] [--pr <file>]
                                       [--reviewer <login>] [--branch <name>]
                                       [--repo <dir>] [--json]
+       bratishka.py delegate-spawn --key <KEY> [--recorded <task-id>] [--spawn <file>]
+                                   [--repo <dir>] [--json]
        bratishka.py return-pr --pr <n> --reason-file <path> [--issue <file>]
               [--transitions <file>] [--key <KEY>] [--status <name>] [--yes]
               [--repo <dir>] [--json]
@@ -406,6 +408,27 @@ def parse_delegate_closeout(args):
         if arg in ('--key', '--task', '--pr', '--repo', '--reviewer', '--branch'):
             i += 1
             if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for {}'.format(arg))
+            options[arg[2:]] = args[i]
+        elif arg == '--json':
+            options['json'] = True
+        else:
+            raise UsageError('unknown flag: {}'.format(arg))
+        i += 1
+    if not options['key']:
+        raise UsageError('missing --key <KEY>')
+    return options
+
+
+def parse_delegate_spawn(args):
+    """`delegate-spawn`'s flags: the key, the recorded task id and the answer file."""
+    options = {'repo': '.', 'json': False, 'key': '', 'recorded': '', 'spawn': ''}
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ('--key', '--recorded', '--spawn', '--repo'):
+            i += 1
+            if i >= len(args) or (args[i] == '' and arg != '--recorded'):
                 raise UsageError('missing value for {}'.format(arg))
             options[arg[2:]] = args[i]
         elif arg == '--json':
@@ -1560,6 +1583,24 @@ def run_delegate_closeout(config, gh, options, elapsed):
     return 0
 
 
+def delegate_spawn_data(options):
+    """One spawn answer against the task this run recorded; reads a file, writes nothing."""
+    spawn = _fact_file(options['spawn'], 'spawn answer') if options['spawn'] else None
+    return bratishka_delegate.spawn_check(options['key'], options['recorded'],
+                                          spawn if isinstance(spawn, dict) else None)
+
+
+def run_delegate_spawn(config, gh, options, elapsed):
+    """Print whether one spawn answer is a retry, a new task or a decision."""
+    verb = 'bratishka-delegate-spawn'
+    try:
+        data = delegate_spawn_data(options)
+    except bratishka_config.ConfigError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    print(envelope(True, elapsed(), verb, data=data))
+    return 0
+
+
 def run_verify(config, gh, dashboard, options, elapsed):
     """Find today's testing PR, and the spawned task when a run id was given."""
     verb = 'bratishka-testing-pr-verify'
@@ -2215,6 +2256,8 @@ def main(argv=None, gh=None, dashboard=None):
         parser = parse_delegate_plan
     elif command == 'delegate-closeout':
         parser = parse_delegate_closeout
+    elif command == 'delegate-spawn':
+        parser = parse_delegate_spawn
     elif command == 'return-pr':
         parser = parse_return
     else:
@@ -2242,6 +2285,8 @@ def main(argv=None, gh=None, dashboard=None):
         return run_delegate_plan(config, client, options, elapsed)
     if command == 'delegate-closeout':
         return run_delegate_closeout(config, client, options, elapsed)
+    if command == 'delegate-spawn':
+        return run_delegate_spawn(config, client, options, elapsed)
     if command == 'return-pr':
         dash = dashboard
         if dash is None and config['dashboardUrl']:

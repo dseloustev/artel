@@ -152,6 +152,26 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(table[0][3], '721 -> In Development')
 
 
+class TestSpawnCheck(unittest.TestCase):
+    def test_a_fresh_spawn_is_new(self):
+        found = delegate.spawn_check('PROJ-1', '', {'task_id': 't-3'})
+        self.assertEqual((found['outcome'], found['task_id']), ('new', 't-3'))
+
+    def test_deduplicating_into_the_recorded_task_is_a_retry(self):
+        found = delegate.spawn_check('PROJ-1', 't-1', {'deduplicated': True, 'task_id': 't-1'})
+        self.assertEqual(found['outcome'], 'retry')
+
+    def test_deduplicating_into_another_task_needs_a_decision(self):
+        found = delegate.spawn_check('PROJ-1', 't-1', {'deduplicated': True, 'task_id': 't-2'})
+        self.assertEqual(found['outcome'], 'needs-decision')
+        self.assertIn('t-2', found['reason'])
+        self.assertIn('t-1', found['reason'])
+
+    def test_deduplicating_with_nothing_recorded_needs_a_decision(self):
+        found = delegate.spawn_check('PROJ-1', '', {'deduplicated': True, 'task_id': 't-2'})
+        self.assertEqual(found['outcome'], 'needs-decision')
+
+
 class TestPreSpawnGate(unittest.TestCase):
     def plan(self, gate):
         return delegate.plan(config(), ['PROJ-1'], {'PROJ-1': issue()},
@@ -430,6 +450,14 @@ class TestCommands(unittest.TestCase):
                          '--gate', gate])
         self.assertEqual(code, 2)
         self.assertEqual(out['error']['kind'], 'invalid_config')
+
+
+    def test_spawn_command_flags_a_surprise_task(self):
+        spawn = self.write('spawn.json', {'deduplicated': True, 'task_id': 't-2'})
+        code, out = run(['delegate-spawn', '--key', 'PROJ-1', '--recorded', 't-1',
+                         '--spawn', spawn])
+        self.assertEqual(code, 0)
+        self.assertEqual(out['data']['outcome'], 'needs-decision')
 
 
 class TestDocs(unittest.TestCase):

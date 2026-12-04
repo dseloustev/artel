@@ -121,6 +121,29 @@ def idempotency_key(key, day=None):
     return '{base}:{day}'.format(base=base, day=day.isoformat()) if day else base
 
 
+def spawn_check(key, recorded, spawn):
+    """`retry`, `new` or `needs-decision` from one `spawn_task` answer.
+
+    `recorded` is the task id this run already holds for `key`, or `''`. A
+    `deduplicated: true` answer is a retry of that task and nothing else: a
+    spawn carrying another id, or one when nothing was recorded, is a task this
+    run did not create and needs a human decision rather than a silent adoption.
+    """
+    spawn = spawn if isinstance(spawn, dict) else {}
+    task_id = str(spawn.get('task_id') or '')
+    recorded = str(recorded or '')
+    if not spawn.get('deduplicated'):
+        return {'key': key, 'outcome': 'new', 'task_id': task_id, 'recorded': recorded,
+                'reason': ''}
+    if recorded and task_id == recorded:
+        return {'key': key, 'outcome': 'retry', 'task_id': task_id, 'recorded': recorded,
+                'reason': 'the task this run recorded was reused'}
+    return {'key': key, 'outcome': 'needs-decision', 'task_id': task_id, 'recorded': recorded,
+            'reason': ('the spawn was deduplicated into task {!r}, which this run did not '
+                       'record for this key ({!r})').format(task_id or 'unknown',
+                                                            recorded or 'nothing')}
+
+
 def _norm(text):
     return ' '.join(str(text or '').split()).strip().lower()
 

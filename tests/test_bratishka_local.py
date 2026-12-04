@@ -63,6 +63,12 @@ class RepoFixture:
         git(self.work, 'commit', '-m', 'f2')
         git(self.work, 'push', '-u', 'origin', 'f2')
         git(self.work, 'checkout', 'master')
+        git(self.work, 'checkout', '-b', 'f3')
+        (self.work / 'c.txt').write_text('c')
+        git(self.work, 'add', '.')
+        git(self.work, 'commit', '-m', 'f3')
+        git(self.work, 'push', '-u', 'origin', 'f3')
+        git(self.work, 'checkout', 'master')
 
 
 class LocalCase(RepoFixture, unittest.TestCase):
@@ -98,6 +104,40 @@ class LocalCase(RepoFixture, unittest.TestCase):
         self.assertTrue(out['pr_url'])
         self.assertIn('failed', out['verification'][0])
         self.assertEqual(len(gh.created), 1)
+
+    def test_the_branch_carries_one_merge_commit_per_pr(self):
+        gh, out = self.build(['f1', 'f3'])
+        self.assertEqual(out['conflicts'], [])
+        stray = git(self.remote, 'log', '--first-parent', '--no-merges', '--format=%h',
+                    'master..feature/testing-03-11-26')
+        self.assertEqual(stray.strip(), '')
+        count = git(self.remote, 'rev-list', '--first-parent', '--merges', '--count',
+                    'master..feature/testing-03-11-26')
+        self.assertEqual(count.strip(), '2')
+
+    def test_a_hand_written_commit_on_the_branch_is_reported(self):
+        git(self.work, 'fetch', 'origin')
+        git(self.work, 'switch', '-c', 'scratch', 'origin/master')
+        (self.work / 'd.txt').write_text('d')
+        git(self.work, 'add', '.')
+        git(self.work, 'commit', '-m', 'd')
+        ok, why = bratishka.merge_history(str(self.work), 'master', 1)
+        self.assertFalse(ok)
+        self.assertIn('non-merge', why)
+
+    def test_a_verification_command_that_writes_a_file_stops_before_the_push(self):
+        gh = FakeGh()
+        tasks = [{'number': 1, 'head': 'f1', 'title': 'T'}]
+        out = bratishka.local_build(
+            str(self.work), str(self.root / 'wt-dirty'), 'feature/testing-03-11-28',
+            'master', tasks, 'body', gh, verify_commands=['touch dirty.txt'])
+        self.assertEqual(out['error']['kind'], 'worktree_dirty')
+        self.assertIn('dirty.txt', out['error']['message'])
+        self.assertEqual(gh.created, [])
+
+    def test_a_clean_build_has_no_worktree_changes(self):
+        gh, out = self.build(['f1'])
+        self.assertNotIn('error', out)
 
 
 class CliGh(FakeGh):

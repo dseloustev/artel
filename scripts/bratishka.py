@@ -25,7 +25,9 @@ PRs; nothing is posted, closed, merged or pushed.
 
 `testing-pr-local` is the explicit local fallback: it assembles today's branch in
 a throwaway worktree under `.artel/run/bratishka/`, merges every source head with
-`--no-ff`, runs the host's `verify.commands`, pushes the branch and opens the PR.
+`--no-ff`, proves the first-parent history carries only those merge commits, runs
+the host's `verify.commands`, refuses a worktree the verification changed, pushes
+the branch and opens the PR.
 A conflict stops it with the conflicting files and no push, and keeps the
 worktree for inspection; the working checkout is never the workspace.
 
@@ -85,7 +87,8 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
        bratishka.py testing-pr-prompt [--repo <dir>] [--out <path>] [--json]
               [--include N,...] [--exclude N,...]
        bratishka.py testing-pr-local [--repo <dir>] [--yes] [--dry-run]
-              [--body-out <path>] [--include N,...] [--exclude N,...] [--json]
+              [--body-out <path>] [--include N,...] [--exclude N,...]
+              [--allow-red-verify] [--json]
        bratishka.py testing-pr-verify [--run-id <id>] [--repo <dir>] [--json]
        bratishka.py findings --pr <n> [--repo <dir>] [--all-authors] [--json]
        bratishka.py compose-fix --pr <n> [--repo <dir>] [--all-authors]
@@ -275,9 +278,9 @@ def parse_cancel(args):
 
 def parse_local(args):
     """`testing-pr-local`'s flags: `repo`, `json`, `yes`, `dry_run`, `body_out`,
-    `include` and `exclude`."""
+    `allow_red_verify`, `include` and `exclude`."""
     options = {'repo': '.', 'json': False, 'yes': False, 'dry_run': False,
-               'body_out': '', 'include': [], 'exclude': []}
+               'body_out': '', 'include': [], 'exclude': [], 'allow_red_verify': False}
     i = 0
     while i < len(args):
         arg = args[i]
@@ -292,6 +295,8 @@ def parse_local(args):
             options['yes'] = True
         elif arg == '--dry-run':
             options['dry_run'] = True
+        elif arg == '--allow-red-verify':
+            options['allow_red_verify'] = True
         elif arg == '--body-out':
             i += 1
             if i >= len(args) or args[i] == '':
@@ -1107,6 +1112,29 @@ def git_run(cwd, *args, check=True):
     return proc
 
 
+def merge_history(worktree, base_ref, expected):
+    """`(True, '')` when only `expected` merge commits sit above the base, else `(False, why)`.
+
+    The first-parent history is the invariant: every source PR contributes exactly
+    one merge commit and nothing else reaches the branch. A failing check is
+    reported, never repaired -- no rebase, squash, reset or force-push.
+    """
+    span = 'origin/{}..HEAD'.format(base_ref)
+    log = git_run(worktree, 'log', '--first-parent', '--no-merges', '--format=%h %s',
+                  span, check=False)
+    stray = [line.strip() for line in log.stdout.splitlines() if line.strip()]
+    if stray:
+        return False, 'the testing branch carries {} non-merge commit(s): {}'.format(
+            len(stray), '; '.join(stray))
+    count = git_run(worktree, 'rev-list', '--first-parent', '--merges', '--count', span,
+                    check=False).stdout.strip()
+    found = int(count) if count.isdigit() else 0
+    if found != expected:
+        return False, ('the testing branch carries {} merge commit(s), expected {}').format(
+            found, expected)
+    return True, ''
+
+
 def remove_worktree(repo_dir, worktree):
     """Remove a throwaway worktree; `--force` covers build artifacts and conflicts."""
     git_run(repo_dir, 'worktree', 'remove', '--force', str(worktree), check=False)
@@ -1230,8 +1258,23 @@ def local_build(repo_dir, worktree, branch, base_ref, tasks, body, gh,
         merge_notes.append('Merge of #{} (`{}`) conflicted.'.format(number, head))
         return {'branch': branch, 'worktree': worktree, 'conflicts': conflicts,
                 'pr_url': None, 'merge_notes': merge_notes, 'verification': []}
+    ok, why = merge_history(worktree, base_ref,
+                            len([task for task in tasks or [] if isinstance(task, dict)]))
+    if not ok:
+        return {'branch': branch, 'conflicts': [], 'pr_url': None,
+                'merge_notes': merge_notes, 'verification': [], 'worktree': worktree,
+                'error': {'kind': 'history_dirty', 'message': why}}
     verification, failed = run_verify_commands(
         worktree, verify_commands, stop_on_failure=not allow_red_verify)
+    changed = [line.strip() for line in git_run(
+        worktree, 'status', '--porcelain', check=False).stdout.splitlines() if line.strip()]
+    if changed:
+        return {'branch': branch, 'conflicts': [], 'pr_url': None,
+                'merge_notes': merge_notes, 'verification': verification,
+                'worktree': worktree,
+                'error': {'kind': 'worktree_dirty',
+                          'message': 'the branch was not pushed: verification changed {} '
+                                     'file(s): {}'.format(len(changed), ', '.join(changed))}}
     if failed is not None and not allow_red_verify:
         return {'branch': branch, 'conflicts': [], 'pr_url': None,
                 'merge_notes': merge_notes, 'verification': verification,
@@ -1402,6 +1445,7 @@ def run_local(config, gh, options, elapsed):
         result = local_build(
             options['repo'], worktree, branch, base_ref, tasks, compose, gh,
             verify_commands=host_verify_commands(options['repo']),
+            allow_red_verify=options['allow_red_verify'],
             title=title, repo=repo)
     except (BuildError, GhError) as exc:
         return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())

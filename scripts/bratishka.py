@@ -25,7 +25,9 @@ PRs; nothing is posted, closed, merged or pushed.
 
 `testing-pr-local` is the explicit local fallback: it assembles today's branch in
 a throwaway worktree under `.artel/run/bratishka/`, merges every source head with
-`--no-ff`, runs the host's `verify.commands`, pushes the branch and opens the PR.
+`--no-ff`, proves the first-parent history carries only those merge commits, runs
+the host's `verify.commands`, refuses a worktree the verification changed, pushes
+the branch and opens the PR.
 A conflict stops it with the conflicting files and no push, and keeps the
 worktree for inspection; the working checkout is never the workspace.
 
@@ -85,7 +87,8 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
        bratishka.py testing-pr-prompt [--repo <dir>] [--out <path>] [--json]
               [--include N,...] [--exclude N,...]
        bratishka.py testing-pr-local [--repo <dir>] [--yes] [--dry-run]
-              [--body-out <path>] [--include N,...] [--exclude N,...] [--json]
+              [--body-out <path>] [--include N,...] [--exclude N,...]
+              [--allow-red-verify] [--json]
        bratishka.py testing-pr-verify [--run-id <id>] [--repo <dir>] [--json]
        bratishka.py findings --pr <n> [--repo <dir>] [--all-authors] [--json]
        bratishka.py compose-fix --pr <n> [--repo <dir>] [--all-authors]
@@ -95,9 +98,13 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
               [--interval <s>] [--json]
        bratishka.py merge-plan [--repo <dir>] [--json]
        bratishka.py delegate-plan --keys <KEY[,KEY]> [--issues <file>]
-                                  [--transitions <file>] [--repo <dir>] [--json]
+                                  [--transitions <file>] [--gate <file>]
+                                  [--repo <dir>] [--json]
        bratishka.py delegate-closeout --key <KEY> [--task <file>] [--pr <file>]
+                                      [--reviewer <login>] [--branch <name>]
                                       [--repo <dir>] [--json]
+       bratishka.py delegate-spawn --key <KEY> [--recorded <task-id>] [--spawn <file>]
+                                   [--repo <dir>] [--json]
        bratishka.py return-pr --pr <n> --reason-file <path> [--issue <file>]
               [--transitions <file>] [--key <KEY>] [--status <name>] [--yes]
               [--repo <dir>] [--json]
@@ -271,9 +278,9 @@ def parse_cancel(args):
 
 def parse_local(args):
     """`testing-pr-local`'s flags: `repo`, `json`, `yes`, `dry_run`, `body_out`,
-    `include` and `exclude`."""
+    `allow_red_verify`, `include` and `exclude`."""
     options = {'repo': '.', 'json': False, 'yes': False, 'dry_run': False,
-               'body_out': '', 'include': [], 'exclude': []}
+               'body_out': '', 'include': [], 'exclude': [], 'allow_red_verify': False}
     i = 0
     while i < len(args):
         arg = args[i]
@@ -288,6 +295,8 @@ def parse_local(args):
             options['yes'] = True
         elif arg == '--dry-run':
             options['dry_run'] = True
+        elif arg == '--allow-red-verify':
+            options['allow_red_verify'] = True
         elif arg == '--body-out':
             i += 1
             if i >= len(args) or args[i] == '':
@@ -370,12 +379,13 @@ def parse_prompt(args):
 
 
 def parse_delegate_plan(args):
-    """`delegate-plan`'s flags: the keys, the two fact files and the repo dir."""
-    options = {'repo': '.', 'json': False, 'keys': [], 'issues': '', 'transitions': ''}
+    """`delegate-plan`'s flags: the keys, the fact files, the gate and the repo dir."""
+    options = {'repo': '.', 'json': False, 'keys': [], 'issues': '', 'transitions': '',
+               'gate': ''}
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in ('--keys', '--issues', '--transitions', '--repo'):
+        if arg in ('--keys', '--issues', '--transitions', '--repo', '--gate'):
             i += 1
             if i >= len(args) or args[i] == '':
                 raise UsageError('missing value for {}'.format(arg))
@@ -394,14 +404,36 @@ def parse_delegate_plan(args):
 
 
 def parse_delegate_closeout(args):
-    """`delegate-closeout`'s flags: the key, the task and pull-request files."""
-    options = {'repo': '.', 'json': False, 'key': '', 'task': '', 'pr': ''}
+    """`delegate-closeout`'s flags: the key, the files, the reviewer and the branch."""
+    options = {'repo': '.', 'json': False, 'key': '', 'task': '', 'pr': '',
+               'reviewer': '', 'branch': ''}
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in ('--key', '--task', '--pr', '--repo'):
+        if arg in ('--key', '--task', '--pr', '--repo', '--reviewer', '--branch'):
             i += 1
             if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for {}'.format(arg))
+            options[arg[2:]] = args[i]
+        elif arg == '--json':
+            options['json'] = True
+        else:
+            raise UsageError('unknown flag: {}'.format(arg))
+        i += 1
+    if not options['key']:
+        raise UsageError('missing --key <KEY>')
+    return options
+
+
+def parse_delegate_spawn(args):
+    """`delegate-spawn`'s flags: the key, the recorded task id and the answer file."""
+    options = {'repo': '.', 'json': False, 'key': '', 'recorded': '', 'spawn': ''}
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ('--key', '--recorded', '--spawn', '--repo'):
+            i += 1
+            if i >= len(args) or (args[i] == '' and arg != '--recorded'):
                 raise UsageError('missing value for {}'.format(arg))
             options[arg[2:]] = args[i]
         elif arg == '--json':
@@ -1080,6 +1112,28 @@ def git_run(cwd, *args, check=True):
     return proc
 
 
+def merge_history(worktree, base_ref, expected):
+    """`(True, '')` when only `expected` merge commits sit above the base, else `(False, why)`.
+
+    The first-parent history is the invariant: every source PR contributes exactly
+    one merge commit and nothing else reaches the branch. A failing check is
+    reported, never repaired -- no rebase, squash, reset or force-push.
+    """
+    span = '{}..HEAD'.format(base_ref)
+    log = git_run(worktree, 'log', '--first-parent', '--no-merges', '--format=%h %s', span)
+    stray = [line.strip() for line in log.stdout.splitlines() if line.strip()]
+    if stray:
+        return False, 'the testing branch carries {} non-merge commit(s): {}'.format(
+            len(stray), '; '.join(stray))
+    count = git_run(worktree, 'rev-list', '--first-parent', '--merges', '--count',
+                    span).stdout.strip()
+    found = int(count) if count.isdigit() else 0
+    if found != expected:
+        return False, ('the testing branch carries {} merge commit(s), expected {}').format(
+            found, expected)
+    return True, ''
+
+
 def remove_worktree(repo_dir, worktree):
     """Remove a throwaway worktree; `--force` covers build artifacts and conflicts."""
     git_run(repo_dir, 'worktree', 'remove', '--force', str(worktree), check=False)
@@ -1174,21 +1228,27 @@ def local_build(repo_dir, worktree, branch, base_ref, tasks, body, gh,
     if branch == base_ref:
         raise BuildError('invalid_argument',
                          'the testing branch must differ from the base branch')
+    selected = [task for task in (tasks or []) if isinstance(task, dict)]
     git_run(repo_dir, 'fetch', 'origin')
     git_run(repo_dir, 'worktree', 'add', '--detach', worktree,
             'origin/{}'.format(base_ref))
     git_run(worktree, 'switch', '-c', branch)
+    base_sha = git_run(worktree, 'rev-parse', 'HEAD').stdout.strip()
     merge_notes = []
-    for task in tasks or []:
-        if not isinstance(task, dict):
-            continue
+    for task in selected:
         head = task.get('head') or ''
         number = task.get('number')
+        before = git_run(worktree, 'rev-parse', 'HEAD').stdout.strip()
         proc = git_run(worktree, 'merge', '--no-ff', 'origin/{}'.format(head),
                        '-m', 'Merge PR #{} ({})'.format(number, head),
                        check=False)
         if proc.returncode == 0:
-            merge_notes.append('Merged #{} (`{}`) without conflicts.'.format(number, head))
+            after = git_run(worktree, 'rev-parse', 'HEAD').stdout.strip()
+            if after == before:
+                merge_notes.append('PR #{} (`{}`) was already contained; no merge '
+                                   'commit.'.format(number, head))
+            else:
+                merge_notes.append('Merged #{} (`{}`) without conflicts.'.format(number, head))
             continue
         conflicts = [line.strip() for line in git_run(
             worktree, 'diff', '--name-only', '--diff-filter=U',
@@ -1203,8 +1263,32 @@ def local_build(repo_dir, worktree, branch, base_ref, tasks, body, gh,
         merge_notes.append('Merge of #{} (`{}`) conflicted.'.format(number, head))
         return {'branch': branch, 'worktree': worktree, 'conflicts': conflicts,
                 'pr_url': None, 'merge_notes': merge_notes, 'verification': []}
+    ok, why = merge_history(worktree, base_sha, len(selected))
+    if not ok:
+        return {'branch': branch, 'conflicts': [], 'pr_url': None,
+                'merge_notes': merge_notes, 'verification': [], 'worktree': worktree,
+                'error': {'kind': 'history_dirty', 'message': why}}
+    pinned = git_run(worktree, 'rev-parse', 'HEAD').stdout.strip()
     verification, failed = run_verify_commands(
         worktree, verify_commands, stop_on_failure=not allow_red_verify)
+    changed = [line.strip() for line in git_run(
+        worktree, 'status', '--porcelain', '--untracked-files=all').stdout.splitlines()
+        if line.strip()]
+    if changed:
+        return {'branch': branch, 'conflicts': [], 'pr_url': None,
+                'merge_notes': merge_notes, 'verification': verification,
+                'worktree': worktree,
+                'error': {'kind': 'worktree_dirty',
+                          'message': 'the branch was not pushed: verification changed {} '
+                                     'file(s): {}'.format(len(changed), ', '.join(changed))}}
+    tip = git_run(worktree, 'rev-parse', 'HEAD').stdout.strip()
+    if tip != pinned:
+        return {'branch': branch, 'conflicts': [], 'pr_url': None,
+                'merge_notes': merge_notes, 'verification': verification,
+                'worktree': worktree,
+                'error': {'kind': 'history_dirty',
+                          'message': 'the branch was not pushed: verification committed on '
+                                     'it, so the tested content is not the merged content'}}
     if failed is not None and not allow_red_verify:
         return {'branch': branch, 'conflicts': [], 'pr_url': None,
                 'merge_notes': merge_notes, 'verification': verification,
@@ -1375,6 +1459,7 @@ def run_local(config, gh, options, elapsed):
         result = local_build(
             options['repo'], worktree, branch, base_ref, tasks, compose, gh,
             verify_commands=host_verify_commands(options['repo']),
+            allow_red_verify=options['allow_red_verify'],
             title=title, repo=repo)
     except (BuildError, GhError) as exc:
         return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
@@ -1395,7 +1480,7 @@ def run_local(config, gh, options, elapsed):
                       'verification': result['verification'],
                       'worktree': worktree, 'repo': repo, 'branch': branch})
         print(envelope(False, elapsed(), verb, error=error))
-        return 1
+        return 2 if error.get('kind') in ('history_dirty', 'worktree_dirty') else 1
     journal_append(options['repo'], 'testing-pr-local',
                    [task.get('number') for task in tasks],
                    [result['pr_url']])
@@ -1495,6 +1580,37 @@ def _fact_file(path, what):
             'invalid_config', 'the {} file {} is not JSON: {}'.format(what, path, exc))
 
 
+def _gate_file(path):
+    """The gate facts the skill wrote, validated so a typo cannot fail the gate open."""
+    gate = _fact_file(path, 'gate')
+    if not isinstance(gate, dict):
+        raise bratishka_config.ConfigError(
+            'invalid_config', 'the gate file {} is not a JSON object'.format(path))
+    for key, entry in gate.items():
+        if key == '_batch':
+            if not isinstance(entry, list) or not all(
+                    isinstance(item, dict) for item in entry):
+                raise bratishka_config.ConfigError(
+                    'invalid_config',
+                    'the gate file {} has a malformed _batch: {!r}'.format(path, entry))
+            continue
+        if not isinstance(entry, dict):
+            raise bratishka_config.ConfigError(
+                'invalid_config',
+                'the gate file {} entry for {} is not an object'.format(path, key))
+        for name in ('open_prs', 'tasks'):
+            value = entry.get(name)
+            if value is None:
+                continue
+            if not isinstance(value, list) or not all(
+                    isinstance(item, dict) for item in value):
+                raise bratishka_config.ConfigError(
+                    'invalid_config',
+                    'the gate file {} entry for {} has a malformed {}: {!r}'.format(
+                        path, key, name, value))
+    return gate
+
+
 def delegate_plan_data(config, gh, options, day=None):
     """The batch plan from the facts the skill gathered; writes nothing.
 
@@ -1504,6 +1620,7 @@ def delegate_plan_data(config, gh, options, day=None):
     keys = bratishka_delegate.parse_keys(options['keys'])
     if not keys:
         raise bratishka_config.ConfigError('invalid_argument', 'no issue key was given')
+    gate = _gate_file(options['gate']) if options['gate'] else None
     issues = _fact_file(options['issues'], 'issues') if options['issues'] else {}
     transitions = {}
     if options['transitions']:
@@ -1514,7 +1631,8 @@ def delegate_plan_data(config, gh, options, day=None):
         issues if isinstance(issues, dict) else {},
         transitions if isinstance(transitions, dict) else {},
         day or date.today(), repo=repo,
-        language=bratishka_config.pr_language(options['repo']))
+        language=bratishka_config.pr_language(options['repo']),
+        gate=gate)
     data['table'] = bratishka_delegate.report(data['rows'])
     return data
 
@@ -1535,7 +1653,9 @@ def delegate_closeout_data(options):
     task = _fact_file(options['task'], 'task') if options['task'] else None
     pr = _fact_file(options['pr'], 'pull request') if options['pr'] else None
     return bratishka_delegate.closeout(options['key'], task,
-                                       pr if isinstance(pr, dict) else None)
+                                       pr if isinstance(pr, dict) else None,
+                                       expect_reviewer=options['reviewer'],
+                                       expected_branch=options['branch'])
 
 
 def run_delegate_closeout(config, gh, options, elapsed):
@@ -1543,6 +1663,34 @@ def run_delegate_closeout(config, gh, options, elapsed):
     verb = 'bratishka-delegate-closeout'
     try:
         data = delegate_closeout_data(options)
+    except bratishka_config.ConfigError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    print(envelope(True, elapsed(), verb, data=data))
+    return 0
+
+
+def delegate_spawn_data(options):
+    """One spawn answer against the task this run recorded; reads a file, writes nothing."""
+    if not options['spawn']:
+        raise bratishka_config.ConfigError(
+            'missing_config', 'the spawn answer file is required: --spawn <file>')
+    spawn = _fact_file(options['spawn'], 'spawn answer')
+    if not isinstance(spawn, dict):
+        raise bratishka_config.ConfigError(
+            'invalid_config',
+            'the spawn answer {} is not a JSON object'.format(options['spawn']))
+    if not str(spawn.get('task_id') or ''):
+        raise bratishka_config.ConfigError(
+            'invalid_config',
+            'the spawn answer {} carries no task_id'.format(options['spawn']))
+    return bratishka_delegate.spawn_check(options['key'], options['recorded'], spawn)
+
+
+def run_delegate_spawn(config, gh, options, elapsed):
+    """Print whether one spawn answer is a retry, a new task or a decision."""
+    verb = 'bratishka-delegate-spawn'
+    try:
+        data = delegate_spawn_data(options)
     except bratishka_config.ConfigError as exc:
         return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
     print(envelope(True, elapsed(), verb, data=data))
@@ -2204,6 +2352,8 @@ def main(argv=None, gh=None, dashboard=None):
         parser = parse_delegate_plan
     elif command == 'delegate-closeout':
         parser = parse_delegate_closeout
+    elif command == 'delegate-spawn':
+        parser = parse_delegate_spawn
     elif command == 'return-pr':
         parser = parse_return
     else:
@@ -2231,6 +2381,8 @@ def main(argv=None, gh=None, dashboard=None):
         return run_delegate_plan(config, client, options, elapsed)
     if command == 'delegate-closeout':
         return run_delegate_closeout(config, client, options, elapsed)
+    if command == 'delegate-spawn':
+        return run_delegate_spawn(config, client, options, elapsed)
     if command == 'return-pr':
         dash = dashboard
         if dash is None and config['dashboardUrl']:

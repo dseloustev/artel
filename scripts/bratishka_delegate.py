@@ -28,6 +28,20 @@ INTENTS = ('start', 'handoff')
 ROLLBACK_RE = re.compile(r'^(back|reopen|return|revert)\b', re.IGNORECASE)
 ROLLBACK_WORDS = ('вернуть', 'назад', 'открыть заново')
 
+# The one branch scheme: `<prefix>/<KEY>-<slug>[-v<N>]` -- docs/bratishka-duty.md.
+BRANCH_RE = re.compile(
+    r'^(?:(?P<prefix>feature|bugfix)/)?'
+    r'(?P<key>[A-Z][A-Z0-9]*-\d+)-'
+    r'(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)$')
+TAIL_RE = re.compile(r'^(?P<key>[A-Z][A-Z0-9]*-\d+)-(?P<rest>.+)$')
+ATTEMPT_RE = re.compile(r'^v(?P<number>[2-9]|[1-9][0-9]+)$')
+VERSION_RE = re.compile(r'^v\d+$')
+# The 8-hex task marker the bot appends to a branch it cannot rename away.
+MARKER_RE = re.compile(r'^[0-9a-f]{8}$')
+# An issue type that names a defect takes the `bugfix` prefix.
+DEFECT_RE = re.compile(r'^(bug|defect|error)', re.IGNORECASE)
+DEFECT_WORDS = ('ошибка', 'дефект')
+
 # The alias lists of docs/tracker-status.md, in that file's precedence order.
 INTENT_ALIASES = {
     'start': ('in progress', 'in development', 'in work', 'doing', 'start progress',
@@ -63,9 +77,9 @@ Constraints
   evidence, the reason it cannot be fixed here, and the follow-up; label the shipped change a
   mitigation.
 - Create the branch `{branch}` and open the pull request with the title `{title}`.
-- Fill the pull-request description from the repository's own template, in {language}: keep its
+{branch_rule}- Fill the pull-request description from the repository's own template, in {language}: keep its
   headings, order and checklists, and replace every placeholder with real content.
-- Request {reviewer} as a reviewer. Do not set an assignee on the pull request.
+{reviewer_line}- Do not put anyone in the assignees — not on the pull request and not on the ticket.
 - Follow the repository's `AGENTS.md` and its documented conventions.
 - Keep the change scoped to this ticket; no drive-by refactors.
 - Run the repository's documented verification commands before pushing.
@@ -74,6 +88,22 @@ Constraints
 If anything in the ticket is ambiguous, pick the most reasonable reading, implement it, and state
 the assumption in the pull-request description. Do not stop to ask questions.
 '''
+
+# The scheme bullet a prompt carries; `{scheme}` is the row's own prefix, or none.
+BRANCH_RULE = '''\
+- The branch must match `{scheme}` exactly: 2-5 lowercase English words in the slug; `-vN` only
+  for a later attempt (`N >= 2`, no leading zero). No other suffix -- no task id, hash, timestamp
+  or random tail. When the base name is taken by a branch whose pull request is closed or
+  cancelled, or by a branch with no pull request, take the next attempt number; never
+  force-push, rename or reuse another branch, and when no rule gives a free name, stop and
+  report instead of inventing a tail.
+'''
+
+
+def branch_rule(prefix):
+    """The scheme bullet for one row: its actual prefix, `''` when the prefix is off."""
+    scheme = '{}<KEY>-<slug>[-v<N>]'.format(prefix + '/' if prefix else '')
+    return BRANCH_RULE.format(scheme=scheme)
 
 
 def parse_keys(values):
@@ -97,6 +127,29 @@ def idempotency_key(key, day=None):
     """
     base = '{}:agent'.format(key)
     return '{base}:{day}'.format(base=base, day=day.isoformat()) if day else base
+
+
+def spawn_check(key, recorded, spawn):
+    """`retry`, `new` or `needs-decision` from one `spawn_task` answer.
+
+    `recorded` is the task id this run already holds for `key`, or `''`. A
+    `deduplicated: true` answer is a retry of that task and nothing else: a
+    spawn carrying another id, or one when nothing was recorded, is a task this
+    run did not create and needs a human decision rather than a silent adoption.
+    """
+    spawn = spawn if isinstance(spawn, dict) else {}
+    task_id = str(spawn.get('task_id') or '')
+    recorded = str(recorded or '')
+    if not spawn.get('deduplicated'):
+        return {'key': key, 'outcome': 'new', 'task_id': task_id, 'recorded': recorded,
+                'reason': ''}
+    if recorded and task_id == recorded:
+        return {'key': key, 'outcome': 'retry', 'task_id': task_id, 'recorded': recorded,
+                'reason': 'the task this run recorded was reused'}
+    return {'key': key, 'outcome': 'needs-decision', 'task_id': task_id, 'recorded': recorded,
+            'reason': ('the spawn was deduplicated into task {!r}, which this run did not '
+                       'record for this key ({!r})').format(task_id or 'unknown',
+                                                            recorded or 'nothing')}
 
 
 def _norm(text):
@@ -181,12 +234,14 @@ def issue_facts(issue):
     status = fields.get('status') if isinstance(fields.get('status'), dict) else {}
     category = status.get('statusCategory') if isinstance(status.get('statusCategory'),
                                                           dict) else {}
+    kind = fields.get('issuetype') if isinstance(fields.get('issuetype'), dict) else {}
     done = _norm(category.get('key')) == 'done'
     return {
         'summary': str(fields.get('summary') or '').strip(),
         'description': str(fields.get('description') or '').strip(),
         'url': str(issue.get('url') or issue.get('self') or '').strip(),
         'current': str(status.get('name') or '').strip(),
+        'type': str(kind.get('name') or '').strip(),
         'done': done,
     }
 
@@ -221,16 +276,25 @@ def needs_confirmation(rows, max_batch):
     return len(ready) > limit
 
 
-def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language):
+def _reviewer_line(reviewer):
+    """The reviewer bullet one prompt carries, or `''` when nobody is configured."""
+    if not reviewer:
+        return ''
+    return '- Request {} as the reviewer on the pull request.\n'.format(reviewer)
+
+
+def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
+                  branch_rule=''):
     """The values `PROMPT_TEMPLATE` fills, one dict per issue."""
     return {
         'base_ref': base_ref or 'the repository default',
         'branch': branch,
+        'branch_rule': branch_rule,
         'description': facts['description'] or 'Not provided in the tracker.',
         'key': key,
         'language': language or 'en',
         'repo': repo,
-        'reviewer': reviewer or 'the requesting user',
+        'reviewer_line': _reviewer_line(reviewer),
         'summary': facts['summary'],
         'title': title,
         'url': facts['url'] or 'not provided',
@@ -243,36 +307,138 @@ def compose_prompt(values):
 
 
 def slug(text, limit=5):
-    """A short lower-case slug from a ticket summary, never empty."""
-    words = re.findall(r'[a-z0-9]+', _norm(text))
-    return '-'.join(words[:limit]) or 'change'
+    """A short lower-case slug from a ticket summary, never shorter than two words.
+
+    The scheme wants 2-5 words and reads a trailing `-vN` as an attempt number, so a
+    short summary is padded and a version-looking or marker-looking last word is
+    replaced: a branch the planner writes must always parse as itself, with no
+    attempt and no marker tail.
+    """
+    words = re.findall(r'[a-z0-9]+', _norm(text))[:limit]
+    while len(words) < 2:
+        words.append('change')
+    if VERSION_RE.match(words[-1]) or MARKER_RE.match(words[-1]):
+        words[-1] = 'change'
+    return '-'.join(words)
 
 
-def branch_and_title(key, facts):
+def branch_prefix(facts, configured='auto'):
+    """The prefix one issue's branch takes: explicit, derived from its type, or none."""
+    configured = str(configured or '').strip().strip('/')
+    if not configured:
+        return ''
+    if configured != 'auto':
+        return configured
+    kind = _norm(facts.get('type'))
+    defect = DEFECT_RE.match(kind) is not None or any(word in kind for word in DEFECT_WORDS)
+    return 'bugfix' if defect else 'feature'
+
+
+def title_from_branch(branch):
+    """The pull-request title a branch implies: prefix dropped, hyphens to spaces."""
+    tail = branch.split('/', 1)[1] if '/' in branch else branch
+    match = TAIL_RE.match(tail)
+    if match is None:
+        return tail.replace('-', ' ')
+    return '{} {}'.format(match.group('key'), match.group('rest').replace('-', ' '))
+
+
+def branch_and_title(key, facts, prefix=''):
     """The branch and pull-request title one issue's task is asked to use."""
-    name = slug(facts['summary'])
-    return '{}-{}'.format(key, name), '{} {}'.format(key, name.replace('-', ' '))
+    name = '{}-{}'.format(key, slug(facts['summary']))
+    branch = '{}/{}'.format(prefix, name) if prefix else name
+    return branch, title_from_branch(branch)
 
 
-def closeout(key, task, pr):
+def parse_branch(name):
+    """`(prefix, key, slug, attempt)` from a branch name, or None when it is invalid.
+
+    `prefix` is `''` when the branch carries none. The attempt number is the
+    trailing `-vN` with `N >= 2` and no leading zero; `-v1` and `-v01` are
+    invalid, not slug words. An 8-hex tail is the bot's task marker and is
+    invalid too. A tail that merely looks like another slug word parses, and
+    close-out catches it by comparing the slug with the planned one.
+    """
+    match = BRANCH_RE.match(str(name or ''))
+    if match is None:
+        return None
+    parts = match.group('slug').split('-')
+    attempt = None
+    if re.match(r'^v\d+$', parts[-1]):
+        number = ATTEMPT_RE.match(parts[-1])
+        if number is None:
+            return None
+        attempt = int(number.group('number'))
+        parts = parts[:-1]
+    if MARKER_RE.match(parts[-1]):
+        return None
+    if not 2 <= len(parts) <= 5:
+        return None
+    return {'prefix': match.group('prefix') or '', 'key': match.group('key'),
+            'slug': '-'.join(parts), 'attempt': attempt}
+
+
+def _branch_gap(pr, expected_branch):
+    """`(branch_ok, branch_defect, title_fix)` for one pull request against the plan.
+
+    A branch is not fixable by `continue_task` -- it inherits the branch -- so a
+    defect stops the key instead of becoming a gap to send back. A title is
+    mechanical, so a wrong one comes back as the value to write with
+    `gh pr edit --title`.
+    """
+    if not expected_branch:
+        return True, '', ''
+    head = str(pr.get('head') or '')
+    if not head:
+        return False, 'the pull request head branch is unknown', ''
+    found = parse_branch(head)
+    wanted = parse_branch(expected_branch)
+    if found is None:
+        return False, ('the head branch {!r} is not '
+                       '<prefix>/<KEY>-<slug>[-v<N>]').format(head), ''
+    if wanted is None:
+        return False, ('the planned branch {!r} is not '
+                       '<prefix>/<KEY>-<slug>[-v<N>]').format(expected_branch), ''
+    if (found['prefix'] != wanted['prefix'] or found['key'] != wanted['key']
+            or found['slug'] != wanted['slug']):
+        return False, 'the head branch {!r} is not the planned {!r}'.format(
+            head, expected_branch), ''
+    expected_title = title_from_branch(head)
+    title = str(pr.get('title') or '')
+    return True, '', (expected_title if title != expected_title else '')
+
+
+def closeout(key, task, pr, expect_reviewer='', expected_branch=''):
     """One finished task's outcome, with the gaps a send-back would fix.
 
     The pull request is the artifact: a task whose completion gate stayed red
     while its pull request exists is `completed` with the gate as a gap, never a
     failed delegation. `pr` is the normalized pull request, or None.
+    `expect_reviewer` is `delegate.reviewerLogin`; empty means no reviewer was
+    requested, so a missing one is not a gap. A configured login is checked
+    against `pr['reviewers']`, the logins the skill read from the pull request.
+    `expected_branch` is the plan's branch: a head outside the scheme, or one
+    whose slug differs, makes the outcome `needs-decision` and is never sent
+    back.
     """
     task = task if isinstance(task, dict) else {}
     status = str(task.get('status') or '')
     detail = task.get('result_detail')
     detail = detail if isinstance(detail, dict) else {}
     gaps = []
+    branch_ok, branch_defect, title_fix = True, '', ''
     if pr is None:
         gaps.append('no pull request was opened')
     else:
         if not str(pr.get('body') or '').strip():
             gaps.append('the pull-request body is empty')
-        if pr.get('review_requests') is False:
-            gaps.append('the reviewer is not requested')
+        if expect_reviewer:
+            reviewers = pr.get('reviewers')
+            reviewers = ([str(login).lower() for login in reviewers]
+                         if isinstance(reviewers, list) else [])
+            if expect_reviewer.lower() not in reviewers:
+                gaps.append('the reviewer {} is not requested'.format(expect_reviewer))
+        branch_ok, branch_defect, title_fix = _branch_gap(pr, expected_branch)
     if status == 'completed':
         outcome = 'completed'
     elif status == 'failed' and pr is not None:
@@ -283,13 +449,18 @@ def closeout(key, task, pr):
         outcome = 'failed'
         gaps.append('the task is not in a terminal successful state: {}'.format(
             status or 'unknown'))
+    if branch_defect:
+        outcome = 'needs-decision'
     return {
         'key': key,
         'outcome': outcome,
         'pr': pr,
         'gaps': gaps,
+        'branch_ok': branch_ok,
+        'branch_defect': branch_defect,
+        'title_fix': title_fix,
         'gate_failed': detail.get('error') == 'final_tools_gate_not_satisfied',
-        'send_back': pr is not None and bool(gaps),
+        'send_back': pr is not None and bool(gaps) and not branch_defect,
     }
 
 
@@ -298,18 +469,23 @@ def render_value(value):
     return '' if value is None else str(value)
 
 
-def plan(config, keys, issues, transitions, day, repo='', language='en'):
+def plan(config, keys, issues, transitions, day, repo='', language='en', gate=None):
     """The whole batch: outcomes, resolved moves, prompts and spawn arguments.
 
     `issues` and `transitions` are the facts the skill gathered, keyed by issue
     key. A key missing from either one is `invalid` or `needs-decision` -- never
     a guess. Each ready spawn call carries its own filled prompt, because the
-    spawned session cannot see the chat.
+    spawned session cannot see the chat. `gate` is what the skill read before
+    spawning: per key its open pull requests and the tasks this run recorded,
+    plus `_batch`, the non-terminal tasks it could not tie to a key.
     """
     config = config if isinstance(config, dict) else {}
     delegate = config.get('delegate') if isinstance(config.get('delegate'), dict) else {}
+    gate = gate if isinstance(gate, dict) else {}
     repo = repo or str(config.get('repo') or '')
     reviewer = str(delegate.get('reviewerLogin') or '')
+    prefix_config = delegate.get('branchPrefix')
+    prefix_config = 'auto' if prefix_config is None else str(prefix_config)
     base_ref = str(config.get('baseRef') or '')
     max_batch = delegate.get('maxBatch')
     rows = []
@@ -341,8 +517,26 @@ def plan(config, keys, issues, transitions, day, repo='', language='en'):
                                   reason='{}: {}'.format(intent, blocked['reason']),
                                   candidates=blocked['candidates']))
             continue
-        branch, title = branch_and_title(key, facts)
-        values = prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language)
+        entered = gate.get(key)
+        entered = entered if isinstance(entered, dict) else {}
+        prs = entered.get('open_prs') if isinstance(entered.get('open_prs'), list) else []
+        tasks = entered.get('tasks') if isinstance(entered.get('tasks'), list) else []
+        if prs:
+            rows.append(batch_row(
+                key, 'blocked', current=facts['current'], prs=prs,
+                reason='an open pull request already carries this key'))
+            continue
+        if tasks:
+            found = ', '.join(str(task.get('task_id')) for task in tasks)
+            rows.append(batch_row(
+                key, 'needs-decision', current=facts['current'], tasks=tasks,
+                reason=('a task this run did not record is already running for this '
+                        'key: {}').format(found)))
+            continue
+        prefix = branch_prefix(facts, prefix_config)
+        branch, title = branch_and_title(key, facts, prefix)
+        values = prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
+                               branch_rule=branch_rule(prefix))
         rows.append(batch_row(key, 'ready', current=facts['current'], branch=branch,
                               title=title, start=moves['start'], handoff=moves['handoff']))
         spawn_calls.append({
@@ -363,6 +557,8 @@ def plan(config, keys, issues, transitions, day, repo='', language='en'):
         'rows': rows,
         'spawn_calls': spawn_calls,
         'counts': counts(rows),
+        'attribution_gap': [entry for entry in gate.get('_batch') or []
+                            if isinstance(entry, dict)],
         'needs_confirmation': needs_confirmation(rows, max_batch),
         'max_batch': max_batch if isinstance(max_batch, int) else 5,
     }

@@ -2038,3 +2038,25 @@ move to the decision log.
   `/artel-bratishka-delegate` run does not yet refuse a ticket carrying a `return.addLabels` label
   — the guard is one line in `bratishka_delegate.issue_outcome`, and it was left out of this change
   to keep the hand-back's own contract reviewable.
+- **2026-12-04 — The delegation engine adopts the upstream 0.3.0 rules.** The duties were seeded on
+  2026-11-16 from `AdGuardSoftwareLimited/ai-plugins` *before* three hardening commits landed there
+  (`AW-3517` testing-branch merge-only, `AW-3680` no default reviewer, `AW-3713` one branch scheme),
+  so Artel kept the older behavior on all four counts. They are ported as engine rules, not as skill
+  prose, per the 2026-11-16 engine-first decision: `delegate.reviewerLogin: ""` now requests nobody
+  and resolves no login (the old `gh api user` fallback is gone), and the check meant to catch a
+  missing reviewer is alive again — it read `pr['review_requests']`, a key the normalizer never
+  produced. One branch scheme `<prefix>/<KEY>-<slug>[-v<N>]` is planned and then checked at
+  close-out, with `delegate.branchPrefix: "auto"` (`""` opts out and keeps the pre-scheme
+  `KEY-slug` name); an 8-hex `task_marker` tail is the known bot limitation and stops the key with
+  `needs-decision` rather than the resend loop upstream removed, because `continue_task` cannot
+  rename a branch. `delegate-plan --gate` refuses to spawn over an open PR (`blocked`) or a task
+  this run recorded (`needs-decision`), reports tasks it cannot tie to a key once as the
+  batch-wide attribution gap, and `delegate-spawn` judges a `deduplicated: true` answer against the
+  recorded `task_id` instead of adopting it. The testing branch proves its first-parent history
+  (one merge commit per source PR, no other commits) and a clean tree after verification, before
+  the push; `--allow-red-verify` exposes the report-only path. **Parked:** P5 (close-out checking
+  the PR body against the repository template, an empty assignee list and the root-cause sentence)
+  and P6 (`testing-pr-verify` doing the title/head/base/SHA comparison `bratishka-duty.md` already
+  promises). Spec and plan:
+  `docs/superpowers/specs/2026-12-04-bratishka-0.3.0-delta.md`,
+  `docs/superpowers/plans/2026-12-04-bratishka-0.3.0-adoptions.md`.

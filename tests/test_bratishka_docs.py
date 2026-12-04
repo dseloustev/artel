@@ -56,6 +56,7 @@ class TestConfigDocs(unittest.TestCase):
             'bratishka.testingPr.bodyFile',
             'bratishka.delegate.startStatus', 'bratishka.delegate.handoffStatus',
             'bratishka.delegate.reviewerLogin', 'bratishka.delegate.maxBatch',
+            'bratishka.delegate.branchPrefix',
             'bratishka.return.status', 'bratishka.return.addLabels',
             'bratishka.return.removeLabels',
         ):

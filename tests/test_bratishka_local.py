@@ -63,6 +63,12 @@ class RepoFixture:
         git(self.work, 'commit', '-m', 'f2')
         git(self.work, 'push', '-u', 'origin', 'f2')
         git(self.work, 'checkout', 'master')
+        git(self.work, 'checkout', '-b', 'f3')
+        (self.work / 'c.txt').write_text('c')
+        git(self.work, 'add', '.')
+        git(self.work, 'commit', '-m', 'f3')
+        git(self.work, 'push', '-u', 'origin', 'f3')
+        git(self.work, 'checkout', 'master')
 
 
 class LocalCase(RepoFixture, unittest.TestCase):
@@ -97,6 +103,64 @@ class LocalCase(RepoFixture, unittest.TestCase):
         self.assertEqual(out['conflicts'], [])
         self.assertTrue(out['pr_url'])
         self.assertIn('failed', out['verification'][0])
+        self.assertEqual(len(gh.created), 1)
+
+    def test_the_branch_carries_one_merge_commit_per_pr(self):
+        gh, out = self.build(['f1', 'f3'])
+        self.assertEqual(out['conflicts'], [])
+        stray = git(self.remote, 'log', '--first-parent', '--no-merges', '--format=%h',
+                    'master..feature/testing-03-11-26')
+        self.assertEqual(stray.strip(), '')
+        count = git(self.remote, 'rev-list', '--first-parent', '--merges', '--count',
+                    'master..feature/testing-03-11-26')
+        self.assertEqual(count.strip(), '2')
+
+    def test_a_hand_written_commit_on_the_branch_is_reported(self):
+        git(self.work, 'fetch', 'origin')
+        git(self.work, 'switch', '-c', 'scratch', 'origin/master')
+        (self.work / 'd.txt').write_text('d')
+        git(self.work, 'add', '.')
+        git(self.work, 'commit', '-m', 'd')
+        ok, why = bratishka.merge_history(str(self.work), 'master', 1)
+        self.assertFalse(ok)
+        self.assertIn('non-merge', why)
+
+    def test_a_verification_command_that_writes_a_file_stops_before_the_push(self):
+        gh = FakeGh()
+        tasks = [{'number': 1, 'head': 'f1', 'title': 'T'}]
+        out = bratishka.local_build(
+            str(self.work), str(self.root / 'wt-dirty'), 'feature/testing-03-11-28',
+            'master', tasks, 'body', gh, verify_commands=['touch dirty.txt'])
+        self.assertEqual(out['error']['kind'], 'worktree_dirty')
+        self.assertIn('dirty.txt', out['error']['message'])
+        self.assertEqual(gh.created, [])
+
+    def test_a_clean_build_has_no_worktree_changes(self):
+        gh, out = self.build(['f1'])
+        self.assertNotIn('error', out)
+
+
+    def test_a_verification_command_that_commits_stops_before_the_push(self):
+        gh = FakeGh()
+        tasks = [{'number': 1, 'head': 'f1', 'title': 'T'}]
+        out = bratishka.local_build(
+            str(self.work), str(self.root / 'wt-commit'), 'feature/testing-03-11-29',
+            'master', tasks, 'body', gh, verify_commands=[
+                'git -c user.email=t@t -c user.name=t commit --allow-empty -m x'])
+        self.assertEqual(out['error']['kind'], 'history_dirty')
+        self.assertEqual(gh.created, [])
+
+    def test_a_base_the_branch_does_not_reach_is_an_error(self):
+        with self.assertRaises(bratishka.BuildError):
+            bratishka.merge_history(str(self.work), 'no-such-branch', 0)
+
+    def test_a_one_shot_task_iterator_is_consumed_once(self):
+        gh = FakeGh()
+        tasks = iter([{'number': 1, 'head': 'f1', 'title': 'T'}])
+        out = bratishka.local_build(
+            str(self.work), str(self.root / 'wt-iter'), 'feature/testing-03-11-30',
+            'master', tasks, 'body', gh)
+        self.assertNotIn('error', out)
         self.assertEqual(len(gh.created), 1)
 
 
@@ -305,4 +369,12 @@ class LocalCommandCase(RepoFixture, unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out['error']['kind'], 'worktree_exists')
         self.assertIn(str(self.worktree), out['error']['message'])
+        self.assertEqual(gh.created, [])
+
+    def test_a_worktree_the_verification_changed_exits_two(self):
+        self.write_config(['touch dirty.txt'])
+        gh = CliGh([source_pr()])
+        code, out = self.run_cli(gh, '--yes', '--json')
+        self.assertEqual(code, 2)
+        self.assertEqual(out['error']['kind'], 'worktree_dirty')
         self.assertEqual(gh.created, [])

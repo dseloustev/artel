@@ -152,6 +152,189 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(table[0][3], '721 -> In Development')
 
 
+class TestSpawnCheck(unittest.TestCase):
+    def test_a_fresh_spawn_is_new(self):
+        found = delegate.spawn_check('PROJ-1', '', {'task_id': 't-3'})
+        self.assertEqual((found['outcome'], found['task_id']), ('new', 't-3'))
+
+    def test_deduplicating_into_the_recorded_task_is_a_retry(self):
+        found = delegate.spawn_check('PROJ-1', 't-1', {'deduplicated': True, 'task_id': 't-1'})
+        self.assertEqual(found['outcome'], 'retry')
+
+    def test_deduplicating_into_another_task_needs_a_decision(self):
+        found = delegate.spawn_check('PROJ-1', 't-1', {'deduplicated': True, 'task_id': 't-2'})
+        self.assertEqual(found['outcome'], 'needs-decision')
+        self.assertIn('t-2', found['reason'])
+        self.assertIn('t-1', found['reason'])
+
+    def test_deduplicating_with_nothing_recorded_needs_a_decision(self):
+        found = delegate.spawn_check('PROJ-1', '', {'deduplicated': True, 'task_id': 't-2'})
+        self.assertEqual(found['outcome'], 'needs-decision')
+
+
+class TestPreSpawnGate(unittest.TestCase):
+    def plan(self, gate):
+        return delegate.plan(config(), ['PROJ-1'], {'PROJ-1': issue()},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16), gate=gate)
+
+    def test_an_open_pull_request_blocks_the_spawn(self):
+        data = self.plan({'PROJ-1': {'open_prs': [{'number': 7, 'url': 'u'}]}})
+        self.assertEqual(data['rows'][0]['outcome'], 'blocked')
+        self.assertEqual(data['rows'][0]['prs'][0]['number'], 7)
+        self.assertEqual(data['spawn_calls'], [])
+
+    def test_a_recorded_active_task_is_a_decision_not_a_block(self):
+        data = self.plan({'PROJ-1': {'tasks': [{'task_id': 't-1', 'status': 'active'}]}})
+        self.assertEqual(data['rows'][0]['outcome'], 'needs-decision')
+        self.assertIn('t-1', data['rows'][0]['reason'])
+        self.assertEqual(data['spawn_calls'], [])
+
+    def test_a_clear_gate_spawns(self):
+        data = self.plan({'PROJ-1': {'open_prs': [], 'tasks': []}})
+        self.assertEqual(data['rows'][0]['outcome'], 'ready')
+        self.assertEqual(len(data['spawn_calls']), 1)
+
+    def test_tasks_that_cannot_be_tied_to_a_key_are_reported_once(self):
+        data = self.plan({'_batch': [{'task_id': 't-9', 'status': 'queued',
+                                      'initiator': 'someone'}]})
+        self.assertEqual(data['rows'][0]['outcome'], 'ready')
+        self.assertEqual(data['attribution_gap'],
+                         [{'task_id': 't-9', 'status': 'queued', 'initiator': 'someone'}])
+
+    def test_no_gate_reports_no_gap(self):
+        self.assertEqual(self.plan(None)['attribution_gap'], [])
+
+
+class TestBranchScheme(unittest.TestCase):
+    def plan_for(self, kind='Task', **delegate_values):
+        payload = issue()
+        payload['fields']['issuetype'] = {'name': kind}
+        return delegate.plan(config(**delegate_values), ['PROJ-1'], {'PROJ-1': payload},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+
+    def test_the_branch_carries_the_prefix_and_the_title_drops_it(self):
+        row = self.plan_for()['rows'][0]
+        self.assertEqual(row['branch'], 'feature/PROJ-1-add-csv-export')
+        self.assertEqual(row['title'], 'PROJ-1 add csv export')
+
+    def test_a_bug_takes_the_bugfix_prefix(self):
+        self.assertEqual(self.plan_for('Bug')['rows'][0]['branch'],
+                         'bugfix/PROJ-1-add-csv-export')
+
+    def test_an_empty_prefix_keeps_the_pre_scheme_name(self):
+        self.assertEqual(self.plan_for(branchPrefix='')['rows'][0]['branch'],
+                         'PROJ-1-add-csv-export')
+
+    def test_a_one_word_summary_still_makes_a_two_word_slug(self):
+        payload = issue(summary='Login')
+        payload['fields']['issuetype'] = {'name': 'Task'}
+        data = delegate.plan(config(), ['PROJ-1'], {'PROJ-1': payload},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+        self.assertEqual(data['rows'][0]['branch'], 'feature/PROJ-1-login-change')
+        self.assertIsNotNone(delegate.parse_branch(data['rows'][0]['branch']))
+
+    def test_the_prompt_carries_the_scheme_and_the_numbering_rule(self):
+        prompt = ' '.join(self.plan_for()['spawn_calls'][0]['prompt'].split())
+        self.assertIn('`feature/<KEY>-<slug>[-v<N>]`', prompt)
+        self.assertIn('next attempt number', prompt)
+        self.assertIn('stop and report instead of inventing a tail', prompt)
+
+    def test_parse_branch_accepts_the_scheme(self):
+        found = delegate.parse_branch('feature/AW-1-add-swap-fee')
+        self.assertEqual((found['prefix'], found['key'], found['slug'], found['attempt']),
+                         ('feature', 'AW-1', 'add-swap-fee', None))
+        self.assertEqual(delegate.parse_branch('feature/AW-1-add-button-v3')['attempt'], 3)
+        self.assertEqual(delegate.parse_branch('bugfix/AW-12-null-fee-label')['prefix'], 'bugfix')
+
+    def test_parse_branch_rejects_every_other_tail(self):
+        for bad in ('feature/AW-1-add-button-v1', 'feature/AW-1-add-button-v01',
+                    'feature/AW-1-one', 'feature/AW-1-a-b-c-d-e-f',
+                    'feature/AW-1-Add-Fee', 'feature/AW-1-add--fee', 'feature/AW-1-',
+                    'AW-1', 'feature/AW-1-add-fee/'):
+            self.assertIsNone(delegate.parse_branch(bad), bad)
+
+    def test_the_title_keeps_the_key_and_spells_the_attempt_number(self):
+        self.assertEqual(delegate.title_from_branch('feature/AW-123-add-button-v2'),
+                         'AW-123 add button v2')
+
+
+    def test_a_non_latin_summary_still_makes_a_valid_branch(self):
+        payload = issue(summary='Логин')
+        payload['fields']['issuetype'] = {'name': 'Task'}
+        data = delegate.plan(config(), ['PROJ-1'], {'PROJ-1': payload},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+        branch = data['rows'][0]['branch']
+        self.assertEqual(branch, 'feature/PROJ-1-change-change')
+        self.assertIsNotNone(delegate.parse_branch(branch))
+
+    def test_a_trailing_version_word_is_not_read_as_an_attempt(self):
+        payload = issue(summary='Upgrade SDK v1')
+        payload['fields']['issuetype'] = {'name': 'Task'}
+        data = delegate.plan(config(), ['PROJ-1'], {'PROJ-1': payload},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+        parsed = delegate.parse_branch(data['rows'][0]['branch'])
+        self.assertIsNotNone(parsed)
+        self.assertIsNone(parsed['attempt'])
+
+    def test_no_planned_branch_parses_as_an_attempt(self):
+        for summary in ('Login', 'Логин', 'Upgrade SDK v1', 'Fix 09218917'):
+            payload = issue(summary=summary)
+            payload['fields']['issuetype'] = {'name': 'Task'}
+            data = delegate.plan(config(), ['PROJ-1'], {'PROJ-1': payload},
+                                 {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+            parsed = delegate.parse_branch(data['rows'][0]['branch'])
+            self.assertIsNotNone(parsed, summary)
+            self.assertIsNone(parsed['attempt'], summary)
+
+    def test_parse_branch_rejects_the_task_marker_tail(self):
+        self.assertIsNone(delegate.parse_branch('feature/AW-1-add-swap-fee-09218917'))
+
+    def test_an_explicit_prefix_is_the_one_the_prompt_names(self):
+        prompt = ' '.join(
+            self.plan_for('Bug', branchPrefix='feature')['spawn_calls'][0]['prompt'].split())
+        self.assertIn('`feature/<KEY>-<slug>[-v<N>]`', prompt)
+        self.assertNotIn('`bugfix/<KEY>', prompt)
+
+    def test_a_prefixless_host_still_gets_the_numbering_rule(self):
+        prompt = ' '.join(
+            self.plan_for(branchPrefix='')['spawn_calls'][0]['prompt'].split())
+        self.assertIn('`<KEY>-<slug>[-v<N>]`', prompt)
+        self.assertIn('next attempt number', prompt)
+
+    def test_an_unparseable_planned_branch_is_a_defect(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'head': 'feature/PROJ-1-add-csv-export',
+                                   'title': 'PROJ-1 add csv export'},
+                                  expected_branch='not a branch')
+        self.assertEqual(found['outcome'], 'needs-decision')
+        self.assertIn('planned', found['branch_defect'])
+
+    def test_the_reviewer_login_compare_is_case_insensitive(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'reviewers': ['OctoCat']},
+                                  expect_reviewer='octocat')
+        self.assertEqual(found['gaps'], [])
+
+
+class TestNoDefaultReviewer(unittest.TestCase):
+    def prompt(self, **delegate_values):
+        data = delegate.plan(config(**delegate_values), ['PROJ-1'], {'PROJ-1': issue()},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+        return data, data['spawn_calls'][0]['prompt']
+
+    def test_no_login_means_no_reviewer_sentence(self):
+        data, prompt = self.prompt()
+        self.assertEqual(data['reviewer'], '')
+        self.assertNotIn('as the reviewer', prompt)
+        self.assertNotIn('requesting user', prompt)
+        self.assertIn('Do not put anyone in the assignees', prompt)
+
+    def test_an_explicit_login_is_the_only_reviewer_source(self):
+        data, prompt = self.prompt(reviewerLogin='octocat')
+        self.assertEqual(data['reviewer'], 'octocat')
+        self.assertIn('Request octocat as the reviewer on the pull request.', prompt)
+
+
 class TestCloseout(unittest.TestCase):
     def test_a_red_gate_with_a_pull_request_is_delivered(self):
         task = {'status': 'failed',
@@ -171,10 +354,69 @@ class TestCloseout(unittest.TestCase):
         self.assertTrue(found['send_back'])
         self.assertIn('the pull-request body is empty', found['gaps'])
 
-    def test_a_missing_reviewer_is_a_gap(self):
+    def test_a_configured_reviewer_must_be_on_the_pull_request(self):
         found = delegate.closeout('PROJ-1', {'status': 'completed'},
-                                  {'body': 'b', 'review_requests': False})
-        self.assertIn('the reviewer is not requested', found['gaps'])
+                                  {'body': 'b', 'reviewers': ['someone']},
+                                  expect_reviewer='octocat')
+        self.assertIn('the reviewer octocat is not requested', found['gaps'])
+        self.assertTrue(found['send_back'])
+
+    def test_a_confirmed_reviewer_is_not_a_gap(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'reviewers': ['octocat']},
+                                  expect_reviewer='octocat')
+        self.assertEqual(found['gaps'], [])
+        self.assertFalse(found['send_back'])
+
+    def test_no_configured_reviewer_is_never_a_gap(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'reviewers': []})
+        self.assertEqual(found['gaps'], [])
+
+
+class TestBranchCheck(unittest.TestCase):
+    def closeout(self, head, title='PROJ-1 add csv export',
+                 expected='feature/PROJ-1-add-csv-export'):
+        return delegate.closeout('PROJ-1', {'status': 'completed'},
+                                 {'body': 'b', 'head': head, 'title': title},
+                                 expected_branch=expected)
+
+    def test_a_planned_branch_passes(self):
+        self.assertTrue(self.closeout('feature/PROJ-1-add-csv-export')['branch_ok'])
+
+    def test_a_later_attempt_number_passes(self):
+        self.assertTrue(self.closeout('feature/PROJ-1-add-csv-export-v3')['branch_ok'])
+
+    def test_an_eight_hex_tail_stops_the_key_without_a_send_back(self):
+        found = self.closeout('feature/PROJ-1-add-csv-export-09218917')
+        self.assertEqual(found['outcome'], 'needs-decision')
+        self.assertFalse(found['send_back'], 'a branch cannot be renamed by continue_task')
+        self.assertIn('09218917', found['branch_defect'])
+
+    def test_another_slug_is_a_defect(self):
+        self.assertTrue(self.closeout('feature/PROJ-1-add-other-thing')['branch_defect'])
+
+    def test_a_wrong_title_is_a_fix_not_a_defect(self):
+        found = self.closeout('feature/PROJ-1-add-csv-export', title='Add CSV')
+        self.assertEqual(found['outcome'], 'completed')
+        self.assertFalse(found['send_back'])
+        self.assertEqual(found['title_fix'], 'PROJ-1 add csv export')
+
+    def test_a_matching_title_needs_no_fix(self):
+        self.assertEqual(self.closeout('feature/PROJ-1-add-csv-export')['title_fix'], '')
+
+    def test_an_unknown_head_is_reported_never_guessed(self):
+        found = self.closeout('')
+        self.assertEqual(found['outcome'], 'needs-decision')
+        self.assertIn('head branch is unknown', found['branch_defect'])
+        self.assertFalse(found['send_back'])
+
+    def test_no_expected_branch_checks_nothing(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'head': 'anything', 'title': 'x'},
+                                  expected_branch='')
+        self.assertTrue(found['branch_ok'])
+        self.assertEqual(found['title_fix'], '')
 
 
 class FakeGh:
@@ -231,6 +473,114 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out['data']['outcome'], 'completed')
         self.assertFalse(out['data']['send_back'])
+
+
+    def test_closeout_command_takes_the_configured_reviewer(self):
+        task = self.write('task.json', {'status': 'completed'})
+        pr = self.write('pr.json', {'body': 'b', 'number': 7, 'reviewers': []})
+        code, out = run(['delegate-closeout', '--key', 'PROJ-1', '--task', task,
+                         '--pr', pr, '--reviewer', 'octocat'])
+        self.assertEqual(code, 0)
+        self.assertTrue(out['data']['send_back'])
+
+
+    def test_closeout_command_takes_the_planned_branch(self):
+        task = self.write('task.json', {'status': 'completed'})
+        pr = self.write('pr.json', {'body': 'b', 'number': 7, 'title': 'x',
+                                    'head': 'feature/PROJ-1-add-something-else'})
+        code, out = run(['delegate-closeout', '--key', 'PROJ-1', '--task', task,
+                         '--pr', pr, '--branch', 'feature/PROJ-1-add-csv-export'])
+        self.assertEqual(code, 0)
+        self.assertEqual(out['data']['outcome'], 'needs-decision')
+
+
+    def test_a_missing_gate_file_is_a_config_error(self):
+        issues_file = self.write('issues.json', {'PROJ-1': issue()})
+        code, out = run(['delegate-plan', '--keys', 'PROJ-1', '--issues', issues_file,
+                         '--gate', str(self.dir / 'gone.json')])
+        self.assertEqual(code, 2)
+        self.assertEqual(out['error']['kind'], 'missing_config')
+
+    def test_a_gate_file_that_is_not_an_object_is_refused(self):
+        issues_file = self.write('issues.json', {'PROJ-1': issue()})
+        gate = self.write('gate.json', [1, 2])
+        code, out = run(['delegate-plan', '--keys', 'PROJ-1', '--issues', issues_file,
+                         '--gate', gate])
+        self.assertEqual(code, 2)
+        self.assertEqual(out['error']['kind'], 'invalid_config')
+
+
+    def test_spawn_command_flags_a_surprise_task(self):
+        spawn = self.write('spawn.json', {'deduplicated': True, 'task_id': 't-2'})
+        code, out = run(['delegate-spawn', '--key', 'PROJ-1', '--recorded', 't-1',
+                         '--spawn', spawn])
+        self.assertEqual(code, 0)
+        self.assertEqual(out['data']['outcome'], 'needs-decision')
+
+
+    def test_a_gate_file_that_is_null_is_refused(self):
+        issues_file = self.write('issues.json', {'PROJ-1': issue()})
+        gate = self.write('gate.json', None)
+        code, out = run(['delegate-plan', '--keys', 'PROJ-1', '--issues', issues_file,
+                         '--gate', gate])
+        self.assertEqual((code, out['error']['kind']), (2, 'invalid_config'))
+
+    def test_a_gate_whose_open_prs_is_not_a_list_is_refused(self):
+        issues_file = self.write('issues.json', {'PROJ-1': issue()})
+        gate = self.write('gate.json', {'PROJ-1': {'open_prs': {'number': 7}}})
+        code, out = run(['delegate-plan', '--keys', 'PROJ-1', '--issues', issues_file,
+                         '--gate', gate])
+        self.assertEqual((code, out['error']['kind']), (2, 'invalid_config'))
+
+    def test_a_gate_batch_entry_that_is_not_an_object_is_refused(self):
+        issues_file = self.write('issues.json', {'PROJ-1': issue()})
+        gate = self.write('gate.json', {'_batch': ['t-1']})
+        code, out = run(['delegate-plan', '--keys', 'PROJ-1', '--issues', issues_file,
+                         '--gate', gate])
+        self.assertEqual((code, out['error']['kind']), (2, 'invalid_config'))
+
+    def test_spawn_without_an_answer_file_is_refused(self):
+        code, out = run(['delegate-spawn', '--key', 'PROJ-1'])
+        self.assertEqual((code, out['error']['kind']), (2, 'missing_config'))
+
+    def test_a_spawn_answer_without_a_task_id_is_refused(self):
+        spawn = self.write('spawn.json', {'deduplicated': True})
+        code, out = run(['delegate-spawn', '--key', 'PROJ-1', '--spawn', spawn])
+        self.assertEqual((code, out['error']['kind']), (2, 'invalid_config'))
+
+
+class TestDelegateSkillContract(unittest.TestCase):
+    def text(self):
+        return (ROOT / 'skills/artel-bratishka-delegate/SKILL.md').read_text(encoding='utf-8')
+
+    def test_the_reviewer_has_no_fallback(self):
+        text = self.text()
+        self.assertIn('no reviewer is requested', text)
+        self.assertNotIn('--jq .login', text)
+
+    def test_the_pre_spawn_gate_is_named(self):
+        text = self.text()
+        self.assertIn('--gate', text)
+        self.assertIn('attribution_gap', text)
+
+    def test_the_spawn_answer_is_judged(self):
+        self.assertIn('delegate-spawn', self.text())
+
+    def test_the_returned_task_id_is_recorded_after_the_verdict(self):
+        self.assertIn('Record the returned id only when', self.text())
+
+    def test_an_unread_gate_is_never_a_clear_gate(self):
+        self.assertIn('never a clear gate', self.text())
+
+    def test_every_pull_request_command_names_the_repository(self):
+        text = self.text()
+        self.assertIn('gh pr edit <n> --repo <repo>', text)
+        self.assertIn('gh pr view <n> --repo <repo>', text)
+
+    def test_the_closeout_reads_the_branch_back(self):
+        text = self.text()
+        self.assertIn('--branch', text)
+        self.assertIn('needs-decision', text)
 
 
 class TestDocs(unittest.TestCase):

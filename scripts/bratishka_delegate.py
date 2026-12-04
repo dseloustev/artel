@@ -335,7 +335,35 @@ def parse_branch(name):
             'slug': '-'.join(parts), 'attempt': attempt}
 
 
-def closeout(key, task, pr, expect_reviewer=''):
+def _branch_gap(pr, expected_branch):
+    """`(branch_ok, branch_defect, title_fix)` for one pull request against the plan.
+
+    A branch is not fixable by `continue_task` -- it inherits the branch -- so a
+    defect stops the key instead of becoming a gap to send back. A title is
+    mechanical, so a wrong one comes back as the value to write with
+    `gh pr edit --title`.
+    """
+    if not expected_branch:
+        return True, '', ''
+    head = str(pr.get('head') or '')
+    if not head:
+        return False, 'the pull request head branch is unknown', ''
+    found = parse_branch(head)
+    wanted = parse_branch(expected_branch)
+    if found is None:
+        return False, ('the head branch {!r} is not '
+                       '<prefix>/<KEY>-<slug>[-v<N>]').format(head), ''
+    if wanted is not None and (found['prefix'] != wanted['prefix']
+                               or found['key'] != wanted['key']
+                               or found['slug'] != wanted['slug']):
+        return False, 'the head branch {!r} is not the planned {!r}'.format(
+            head, expected_branch), ''
+    expected_title = title_from_branch(head)
+    title = str(pr.get('title') or '')
+    return True, '', (expected_title if title != expected_title else '')
+
+
+def closeout(key, task, pr, expect_reviewer='', expected_branch=''):
     """One finished task's outcome, with the gaps a send-back would fix.
 
     The pull request is the artifact: a task whose completion gate stayed red
@@ -344,12 +372,16 @@ def closeout(key, task, pr, expect_reviewer=''):
     `expect_reviewer` is `delegate.reviewerLogin`; empty means no reviewer was
     requested, so a missing one is not a gap. A configured login is checked
     against `pr['reviewers']`, the logins the skill read from the pull request.
+    `expected_branch` is the plan's branch: a head outside the scheme, or one
+    whose slug differs, makes the outcome `needs-decision` and is never sent
+    back.
     """
     task = task if isinstance(task, dict) else {}
     status = str(task.get('status') or '')
     detail = task.get('result_detail')
     detail = detail if isinstance(detail, dict) else {}
     gaps = []
+    branch_ok, branch_defect, title_fix = True, '', ''
     if pr is None:
         gaps.append('no pull request was opened')
     else:
@@ -360,6 +392,7 @@ def closeout(key, task, pr, expect_reviewer=''):
             reviewers = [str(login) for login in reviewers] if isinstance(reviewers, list) else []
             if expect_reviewer not in reviewers:
                 gaps.append('the reviewer {} is not requested'.format(expect_reviewer))
+        branch_ok, branch_defect, title_fix = _branch_gap(pr, expected_branch)
     if status == 'completed':
         outcome = 'completed'
     elif status == 'failed' and pr is not None:
@@ -370,13 +403,18 @@ def closeout(key, task, pr, expect_reviewer=''):
         outcome = 'failed'
         gaps.append('the task is not in a terminal successful state: {}'.format(
             status or 'unknown'))
+    if branch_defect:
+        outcome = 'needs-decision'
     return {
         'key': key,
         'outcome': outcome,
         'pr': pr,
         'gaps': gaps,
+        'branch_ok': branch_ok,
+        'branch_defect': branch_defect,
+        'title_fix': title_fix,
         'gate_failed': detail.get('error') == 'final_tools_gate_not_satisfied',
-        'send_back': pr is not None and bool(gaps),
+        'send_back': pr is not None and bool(gaps) and not branch_defect,
     }
 
 

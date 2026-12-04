@@ -394,12 +394,13 @@ def parse_delegate_plan(args):
 
 
 def parse_delegate_closeout(args):
-    """`delegate-closeout`'s flags: the key, the task and pull-request files, the reviewer."""
-    options = {'repo': '.', 'json': False, 'key': '', 'task': '', 'pr': '', 'reviewer': ''}
+    """`delegate-closeout`'s flags: the key, the files, the reviewer and the branch."""
+    options = {'repo': '.', 'json': False, 'key': '', 'task': '', 'pr': '',
+               'reviewer': '', 'branch': ''}
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in ('--key', '--task', '--pr', '--repo', '--reviewer'):
+        if arg in ('--key', '--task', '--pr', '--repo', '--reviewer', '--branch'):
             i += 1
             if i >= len(args) or args[i] == '':
                 raise UsageError('missing value for {}'.format(arg))
@@ -1536,7 +1537,8 @@ def delegate_closeout_data(options):
     pr = _fact_file(options['pr'], 'pull request') if options['pr'] else None
     return bratishka_delegate.closeout(options['key'], task,
                                        pr if isinstance(pr, dict) else None,
-                                       expect_reviewer=options['reviewer'])
+                                       expect_reviewer=options['reviewer'],
+                                       expected_branch=options['branch'])
 
 
 def run_delegate_closeout(config, gh, options, elapsed):

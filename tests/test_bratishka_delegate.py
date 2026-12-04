@@ -263,6 +263,51 @@ class TestCloseout(unittest.TestCase):
         self.assertEqual(found['gaps'], [])
 
 
+class TestBranchCheck(unittest.TestCase):
+    def closeout(self, head, title='PROJ-1 add csv export',
+                 expected='feature/PROJ-1-add-csv-export'):
+        return delegate.closeout('PROJ-1', {'status': 'completed'},
+                                 {'body': 'b', 'head': head, 'title': title},
+                                 expected_branch=expected)
+
+    def test_a_planned_branch_passes(self):
+        self.assertTrue(self.closeout('feature/PROJ-1-add-csv-export')['branch_ok'])
+
+    def test_a_later_attempt_number_passes(self):
+        self.assertTrue(self.closeout('feature/PROJ-1-add-csv-export-v3')['branch_ok'])
+
+    def test_an_eight_hex_tail_stops_the_key_without_a_send_back(self):
+        found = self.closeout('feature/PROJ-1-add-csv-export-09218917')
+        self.assertEqual(found['outcome'], 'needs-decision')
+        self.assertFalse(found['send_back'], 'a branch cannot be renamed by continue_task')
+        self.assertIn('09218917', found['branch_defect'])
+
+    def test_another_slug_is_a_defect(self):
+        self.assertTrue(self.closeout('feature/PROJ-1-add-other-thing')['branch_defect'])
+
+    def test_a_wrong_title_is_a_fix_not_a_defect(self):
+        found = self.closeout('feature/PROJ-1-add-csv-export', title='Add CSV')
+        self.assertEqual(found['outcome'], 'completed')
+        self.assertFalse(found['send_back'])
+        self.assertEqual(found['title_fix'], 'PROJ-1 add csv export')
+
+    def test_a_matching_title_needs_no_fix(self):
+        self.assertEqual(self.closeout('feature/PROJ-1-add-csv-export')['title_fix'], '')
+
+    def test_an_unknown_head_is_reported_never_guessed(self):
+        found = self.closeout('')
+        self.assertEqual(found['outcome'], 'needs-decision')
+        self.assertIn('head branch is unknown', found['branch_defect'])
+        self.assertFalse(found['send_back'])
+
+    def test_no_expected_branch_checks_nothing(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'head': 'anything', 'title': 'x'},
+                                  expected_branch='')
+        self.assertTrue(found['branch_ok'])
+        self.assertEqual(found['title_fix'], '')
+
+
 class FakeGh:
     def __init__(self):
         self.calls = []
@@ -326,6 +371,16 @@ class TestCommands(unittest.TestCase):
                          '--pr', pr, '--reviewer', 'octocat'])
         self.assertEqual(code, 0)
         self.assertTrue(out['data']['send_back'])
+
+
+    def test_closeout_command_takes_the_planned_branch(self):
+        task = self.write('task.json', {'status': 'completed'})
+        pr = self.write('pr.json', {'body': 'b', 'number': 7, 'title': 'x',
+                                    'head': 'feature/PROJ-1-add-something-else'})
+        code, out = run(['delegate-closeout', '--key', 'PROJ-1', '--task', task,
+                         '--pr', pr, '--branch', 'feature/PROJ-1-add-csv-export'])
+        self.assertEqual(code, 0)
+        self.assertEqual(out['data']['outcome'], 'needs-decision')
 
 
 class TestDocs(unittest.TestCase):

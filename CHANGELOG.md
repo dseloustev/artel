@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A delegated task asks for a reviewer only when one is configured.** `delegate.reviewerLogin`
+  empty (the default) previously meant "the requesting user's own login", resolved with
+  `gh api user` and written into the prompt as "the requesting user" — so every delegation asked
+  for a reviewer nobody chose, and the requesting user was refused when they authored the PR. Empty
+  now requests nobody: no login resolution, no reviewer bullet, and no gap at close-out.
+  `delegate-closeout --reviewer <login>` checks a configured login against the PR's `reviewers`.
+- **A delegated branch follows one scheme, and the scheme is checked.** `delegate.branchPrefix`
+  (default `"auto"`) plans `feature/<KEY>-<slug>[-v<N>]` — `bugfix` for a defect issue type — with
+  a 2–5 word slug; `""` opts out and keeps the old `KEY-slug` name. The prompt carries the `-vN`
+  numbering rule, and `delegate-closeout --branch` validates the bot's head: an 8-hex
+  `task_marker` tail or another slug is `needs-decision` and is never sent back, because
+  `continue_task` inherits the branch. A wrong title comes back as `title_fix`.
+- **Nothing spawns over an existing PR or a running task.** `delegate-plan --gate <file>` takes the
+  open pull requests and recorded tasks the skill read; an open PR is `blocked`, a recorded task is
+  `needs-decision`, and both keep the key out of `spawn_calls`. Non-terminal tasks the run cannot
+  tie to a key are reported once as `attribution_gap`. `delegate-spawn` judges a
+  `deduplicated: true` answer against the recorded task id instead of adopting whatever it returned.
+- **The testing branch proves its history and its tree.** Before pushing, `testing-pr-local`
+  rejects a branch carrying anything but one merge commit per source PR (`history_dirty`) and a
+  worktree a verification command changed (`worktree_dirty`), keeping the worktree for inspection.
+  History is never repaired. `--allow-red-verify` exposes the report-only path for a red command.
+
+### Fixed
+
+- **The missing-reviewer gap at close-out could never fire.** It read `pr['review_requests']`, a
+  key `bratishka_gh._normalize_pr` never produces, so a delegation that skipped the reviewer passed
+  the check. The gap now reads the `reviewers` list from `pr.json` and applies only when a login is
+  configured.
+
 ## [0.53.0] - 2026-12-01
 
 ### Added

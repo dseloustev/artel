@@ -152,6 +152,39 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(table[0][3], '721 -> In Development')
 
 
+class TestPreSpawnGate(unittest.TestCase):
+    def plan(self, gate):
+        return delegate.plan(config(), ['PROJ-1'], {'PROJ-1': issue()},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16), gate=gate)
+
+    def test_an_open_pull_request_blocks_the_spawn(self):
+        data = self.plan({'PROJ-1': {'open_prs': [{'number': 7, 'url': 'u'}]}})
+        self.assertEqual(data['rows'][0]['outcome'], 'blocked')
+        self.assertEqual(data['rows'][0]['prs'][0]['number'], 7)
+        self.assertEqual(data['spawn_calls'], [])
+
+    def test_a_recorded_active_task_is_a_decision_not_a_block(self):
+        data = self.plan({'PROJ-1': {'tasks': [{'task_id': 't-1', 'status': 'active'}]}})
+        self.assertEqual(data['rows'][0]['outcome'], 'needs-decision')
+        self.assertIn('t-1', data['rows'][0]['reason'])
+        self.assertEqual(data['spawn_calls'], [])
+
+    def test_a_clear_gate_spawns(self):
+        data = self.plan({'PROJ-1': {'open_prs': [], 'tasks': []}})
+        self.assertEqual(data['rows'][0]['outcome'], 'ready')
+        self.assertEqual(len(data['spawn_calls']), 1)
+
+    def test_tasks_that_cannot_be_tied_to_a_key_are_reported_once(self):
+        data = self.plan({'_batch': [{'task_id': 't-9', 'status': 'queued',
+                                      'initiator': 'someone'}]})
+        self.assertEqual(data['rows'][0]['outcome'], 'ready')
+        self.assertEqual(data['attribution_gap'],
+                         [{'task_id': 't-9', 'status': 'queued', 'initiator': 'someone'}])
+
+    def test_no_gate_reports_no_gap(self):
+        self.assertEqual(self.plan(None)['attribution_gap'], [])
+
+
 class TestBranchScheme(unittest.TestCase):
     def plan_for(self, kind='Task', **delegate_values):
         payload = issue()
@@ -381,6 +414,22 @@ class TestCommands(unittest.TestCase):
                          '--pr', pr, '--branch', 'feature/PROJ-1-add-csv-export'])
         self.assertEqual(code, 0)
         self.assertEqual(out['data']['outcome'], 'needs-decision')
+
+
+    def test_a_missing_gate_file_is_a_config_error(self):
+        issues_file = self.write('issues.json', {'PROJ-1': issue()})
+        code, out = run(['delegate-plan', '--keys', 'PROJ-1', '--issues', issues_file,
+                         '--gate', str(self.dir / 'gone.json')])
+        self.assertEqual(code, 2)
+        self.assertEqual(out['error']['kind'], 'missing_config')
+
+    def test_a_gate_file_that_is_not_an_object_is_refused(self):
+        issues_file = self.write('issues.json', {'PROJ-1': issue()})
+        gate = self.write('gate.json', [1, 2])
+        code, out = run(['delegate-plan', '--keys', 'PROJ-1', '--issues', issues_file,
+                         '--gate', gate])
+        self.assertEqual(code, 2)
+        self.assertEqual(out['error']['kind'], 'invalid_config')
 
 
 class TestDocs(unittest.TestCase):

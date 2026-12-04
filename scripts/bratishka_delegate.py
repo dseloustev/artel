@@ -423,16 +423,19 @@ def render_value(value):
     return '' if value is None else str(value)
 
 
-def plan(config, keys, issues, transitions, day, repo='', language='en'):
+def plan(config, keys, issues, transitions, day, repo='', language='en', gate=None):
     """The whole batch: outcomes, resolved moves, prompts and spawn arguments.
 
     `issues` and `transitions` are the facts the skill gathered, keyed by issue
     key. A key missing from either one is `invalid` or `needs-decision` -- never
     a guess. Each ready spawn call carries its own filled prompt, because the
-    spawned session cannot see the chat.
+    spawned session cannot see the chat. `gate` is what the skill read before
+    spawning: per key its open pull requests and the tasks this run recorded,
+    plus `_batch`, the non-terminal tasks it could not tie to a key.
     """
     config = config if isinstance(config, dict) else {}
     delegate = config.get('delegate') if isinstance(config.get('delegate'), dict) else {}
+    gate = gate if isinstance(gate, dict) else {}
     repo = repo or str(config.get('repo') or '')
     reviewer = str(delegate.get('reviewerLogin') or '')
     prefix_config = delegate.get('branchPrefix')
@@ -468,6 +471,22 @@ def plan(config, keys, issues, transitions, day, repo='', language='en'):
                                   reason='{}: {}'.format(intent, blocked['reason']),
                                   candidates=blocked['candidates']))
             continue
+        entered = gate.get(key)
+        entered = entered if isinstance(entered, dict) else {}
+        prs = entered.get('open_prs') if isinstance(entered.get('open_prs'), list) else []
+        tasks = entered.get('tasks') if isinstance(entered.get('tasks'), list) else []
+        if prs:
+            rows.append(batch_row(
+                key, 'blocked', current=facts['current'], prs=prs,
+                reason='an open pull request already carries this key'))
+            continue
+        if tasks:
+            found = ', '.join(str(task.get('task_id')) for task in tasks)
+            rows.append(batch_row(
+                key, 'needs-decision', current=facts['current'], tasks=tasks,
+                reason=('a task this run did not record is already running for this '
+                        'key: {}').format(found)))
+            continue
         prefix = branch_prefix(facts, prefix_config)
         branch, title = branch_and_title(key, facts, prefix)
         values = prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
@@ -492,6 +511,8 @@ def plan(config, keys, issues, transitions, day, repo='', language='en'):
         'rows': rows,
         'spawn_calls': spawn_calls,
         'counts': counts(rows),
+        'attribution_gap': [entry for entry in gate.get('_batch') or []
+                            if isinstance(entry, dict)],
         'needs_confirmation': needs_confirmation(rows, max_batch),
         'max_batch': max_batch if isinstance(max_batch, int) else 5,
     }

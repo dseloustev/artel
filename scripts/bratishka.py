@@ -95,8 +95,10 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
               [--interval <s>] [--json]
        bratishka.py merge-plan [--repo <dir>] [--json]
        bratishka.py delegate-plan --keys <KEY[,KEY]> [--issues <file>]
-                                  [--transitions <file>] [--repo <dir>] [--json]
+                                  [--transitions <file>] [--gate <file>]
+                                  [--repo <dir>] [--json]
        bratishka.py delegate-closeout --key <KEY> [--task <file>] [--pr <file>]
+                                      [--reviewer <login>] [--branch <name>]
                                       [--repo <dir>] [--json]
        bratishka.py return-pr --pr <n> --reason-file <path> [--issue <file>]
               [--transitions <file>] [--key <KEY>] [--status <name>] [--yes]
@@ -370,12 +372,13 @@ def parse_prompt(args):
 
 
 def parse_delegate_plan(args):
-    """`delegate-plan`'s flags: the keys, the two fact files and the repo dir."""
-    options = {'repo': '.', 'json': False, 'keys': [], 'issues': '', 'transitions': ''}
+    """`delegate-plan`'s flags: the keys, the fact files, the gate and the repo dir."""
+    options = {'repo': '.', 'json': False, 'keys': [], 'issues': '', 'transitions': '',
+               'gate': ''}
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in ('--keys', '--issues', '--transitions', '--repo'):
+        if arg in ('--keys', '--issues', '--transitions', '--repo', '--gate'):
             i += 1
             if i >= len(args) or args[i] == '':
                 raise UsageError('missing value for {}'.format(arg))
@@ -1510,12 +1513,17 @@ def delegate_plan_data(config, gh, options, day=None):
     if options['transitions']:
         transitions = _fact_file(options['transitions'], 'transitions')
     repo = config.get('repo') or gh.repo_slug()
+    gate = _fact_file(options['gate'], 'gate') if options['gate'] else None
+    if gate is not None and not isinstance(gate, dict):
+        raise bratishka_config.ConfigError(
+            'invalid_config', 'the gate file {} is not a JSON object'.format(options['gate']))
     data = bratishka_delegate.plan(
         config, keys,
         issues if isinstance(issues, dict) else {},
         transitions if isinstance(transitions, dict) else {},
         day or date.today(), repo=repo,
-        language=bratishka_config.pr_language(options['repo']))
+        language=bratishka_config.pr_language(options['repo']),
+        gate=gate)
     data['table'] = bratishka_delegate.report(data['rows'])
     return data
 

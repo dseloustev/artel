@@ -372,8 +372,11 @@ repository's own pull-request template and the output language, and the reviewer
 key shared by two issues would collapse them into a single task. A deliberate second run of a
 finished issue appends the date.
 
-**The close-out sends work back.** `delegate-closeout` reports `gaps` — no pull request, an empty
-body, a reviewer that was not requested — and `send_back`. The skill then calls
+**The close-out sends work back.** `delegate-closeout --reviewer <login>` reports `gaps` — no pull
+request, an empty body, and the configured login missing from `pr.json`'s `reviewers` list (the
+logins the skill read with `gh pr view --json reviewRequests`). An unconfigured reviewer produces no
+gap and no `gh api user` call: `delegate.reviewerLogin` is the only source, and empty means nobody
+was asked for. `send_back` follows the gaps. The skill then calls
 `continue_task(task_id, prompt)` with the gap verbatim, so the same branch and pull request update.
 A task whose completion gate stayed red **with** a pull request is `completed` with `gate_failed`
 set: the pull request is the artifact and the gate is a separate finding.

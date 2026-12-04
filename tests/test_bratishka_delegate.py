@@ -190,10 +190,24 @@ class TestCloseout(unittest.TestCase):
         self.assertTrue(found['send_back'])
         self.assertIn('the pull-request body is empty', found['gaps'])
 
-    def test_a_missing_reviewer_is_a_gap(self):
+    def test_a_configured_reviewer_must_be_on_the_pull_request(self):
         found = delegate.closeout('PROJ-1', {'status': 'completed'},
-                                  {'body': 'b', 'review_requests': False})
-        self.assertIn('the reviewer is not requested', found['gaps'])
+                                  {'body': 'b', 'reviewers': ['someone']},
+                                  expect_reviewer='octocat')
+        self.assertIn('the reviewer octocat is not requested', found['gaps'])
+        self.assertTrue(found['send_back'])
+
+    def test_a_confirmed_reviewer_is_not_a_gap(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'reviewers': ['octocat']},
+                                  expect_reviewer='octocat')
+        self.assertEqual(found['gaps'], [])
+        self.assertFalse(found['send_back'])
+
+    def test_no_configured_reviewer_is_never_a_gap(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'reviewers': []})
+        self.assertEqual(found['gaps'], [])
 
 
 class FakeGh:
@@ -250,6 +264,15 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out['data']['outcome'], 'completed')
         self.assertFalse(out['data']['send_back'])
+
+
+    def test_closeout_command_takes_the_configured_reviewer(self):
+        task = self.write('task.json', {'status': 'completed'})
+        pr = self.write('pr.json', {'body': 'b', 'number': 7, 'reviewers': []})
+        code, out = run(['delegate-closeout', '--key', 'PROJ-1', '--task', task,
+                         '--pr', pr, '--reviewer', 'octocat'])
+        self.assertEqual(code, 0)
+        self.assertTrue(out['data']['send_back'])
 
 
 class TestDocs(unittest.TestCase):

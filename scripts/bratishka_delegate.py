@@ -257,12 +257,15 @@ def branch_and_title(key, facts):
     return '{}-{}'.format(key, name), '{} {}'.format(key, name.replace('-', ' '))
 
 
-def closeout(key, task, pr):
+def closeout(key, task, pr, expect_reviewer=''):
     """One finished task's outcome, with the gaps a send-back would fix.
 
     The pull request is the artifact: a task whose completion gate stayed red
     while its pull request exists is `completed` with the gate as a gap, never a
     failed delegation. `pr` is the normalized pull request, or None.
+    `expect_reviewer` is `delegate.reviewerLogin`; empty means no reviewer was
+    requested, so a missing one is not a gap. A configured login is checked
+    against `pr['reviewers']`, the logins the skill read from the pull request.
     """
     task = task if isinstance(task, dict) else {}
     status = str(task.get('status') or '')
@@ -274,8 +277,11 @@ def closeout(key, task, pr):
     else:
         if not str(pr.get('body') or '').strip():
             gaps.append('the pull-request body is empty')
-        if pr.get('review_requests') is False:
-            gaps.append('the reviewer is not requested')
+        if expect_reviewer:
+            reviewers = pr.get('reviewers')
+            reviewers = [str(login) for login in reviewers] if isinstance(reviewers, list) else []
+            if expect_reviewer not in reviewers:
+                gaps.append('the reviewer {} is not requested'.format(expect_reviewer))
     if status == 'completed':
         outcome = 'completed'
     elif status == 'failed' and pr is not None:

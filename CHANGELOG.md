@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-08
+
 ### Changed
 
 - **Parallel mode runs on the installed OpenCode again.** The capability gate moved from

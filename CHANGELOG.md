@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`/artel-dartdoc` — the API-documentation stage.** A new orchestrator and its
+  `artel-dartdoc-writer` agent document public Dart and Flutter API from code, interfaces, tests
+  and callers, in three modes (`new`, `audit`, `migrate`), with a getter and its setter as one
+  documentation unit and validation from `docs.dartdoc.*` plus `verify.fast`. Its contract is
+  `docs/dartdoc.md`. Markdown files outside the stage — READMEs, guides — stay out of scope.
+
+### Changed
+
+- **Four workflow skills aligned with the Flutter team plugin** (`ai-plugins`, `plugins/flutter`,
+  `0.3.0`; the detail is in `docs/changelog.md`). `issue-draft` renders headings and table labels
+  from `assets/templates/headings.json` for `language.pr`, so an `ru` draft carries the team's
+  Russian headings instead of the template's English literals; it also keeps the template's section
+  order invariant and records the team `---` separator as a rendering deviation, because Jira wiki
+  needs `----`. `bratishka-testing-pr` names every considered and dropped PR with the reason that
+  dropped it, flags an unreadable QA team instead of leaving it silent, adopts today's PR instead
+  of refusing or rebuilding it, reports each source PR's own CI state, and delegates the mechanical
+  merge and push when the executor has no `git`, verifying the reported SHA before opening the PR.
+  `bratishka-delegate` puts the issue's acceptance criteria and the host's `promptRules` into each
+  prompt, and `delegate-closeout` now checks the PR body against the repository template, the
+  `language.pr` language and the empty assignees; the `/agent`-on-an-existing-PR fallback is
+  opt-in. Every confirmation gate, dry run and refusal is unchanged.
+
 ## [0.54.1] - 2026-12-08
 
 ### Changed

@@ -90,6 +90,9 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
               [--body-out <path>] [--include N,...] [--exclude N,...]
               [--allow-red-verify] [--json]
        bratishka.py testing-pr-verify [--run-id <id>] [--repo <dir>] [--json]
+       bratishka.py testing-pr-open [--include N,...] [--exclude N,...]
+              [--head-sha <sha>] [--merge-note <text>] [--verify <text>]
+              [--repo <dir>] [--json]
        bratishka.py findings --pr <n> [--repo <dir>] [--all-authors] [--json]
        bratishka.py compose-fix --pr <n> [--repo <dir>] [--all-authors]
               [--select <n,...|none>] [--notes <text>] [--out <path>] [--json]
@@ -102,6 +105,7 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
                                   [--repo <dir>] [--json]
        bratishka.py delegate-closeout --key <KEY> [--task <file>] [--pr <file>]
                                       [--reviewer <login>] [--branch <name>]
+                                      [--template <file>] [--language <code>]
                                       [--repo <dir>] [--json]
        bratishka.py delegate-spawn --key <KEY> [--recorded <task-id>] [--spawn <file>]
                                    [--repo <dir>] [--json]
@@ -378,6 +382,39 @@ def parse_prompt(args):
     return parse_selection(args, allow_out=True)
 
 
+def parse_open_from_branch(args):
+    """`testing-pr-open`'s flags: selection, the verified head sha and the build's notes."""
+    options = {'repo': '.', 'json': False, 'include': [], 'exclude': [], 'head_sha': '',
+               'merge_notes': [], 'verify': []}
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ('--repo', '--head-sha', '--merge-note', '--verify'):
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for {}'.format(arg))
+            if arg == '--repo':
+                options['repo'] = args[i]
+            elif arg == '--head-sha':
+                options['head_sha'] = args[i]
+            elif arg == '--merge-note':
+                options['merge_notes'].append(args[i])
+            else:
+                options['verify'].append(args[i])
+        elif arg == '--json':
+            options['json'] = True
+        elif arg in ('--include', '--exclude'):
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for {} <n,...>'.format(arg))
+            key = 'include' if arg == '--include' else 'exclude'
+            options[key].extend(parse_numbers(args[i], arg))
+        else:
+            raise UsageError('unknown flag: {}'.format(arg))
+        i += 1
+    return options
+
+
 def parse_delegate_plan(args):
     """`delegate-plan`'s flags: the keys, the fact files, the gate and the repo dir."""
     options = {'repo': '.', 'json': False, 'keys': [], 'issues': '', 'transitions': '',
@@ -404,13 +441,14 @@ def parse_delegate_plan(args):
 
 
 def parse_delegate_closeout(args):
-    """`delegate-closeout`'s flags: the key, the files, the reviewer and the branch."""
+    """`delegate-closeout`'s flags: the key, the files, the reviewer, the branch, the template."""
     options = {'repo': '.', 'json': False, 'key': '', 'task': '', 'pr': '',
-               'reviewer': '', 'branch': ''}
+               'reviewer': '', 'branch': '', 'template': '', 'language': ''}
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in ('--key', '--task', '--pr', '--repo', '--reviewer', '--branch'):
+        if arg in ('--key', '--task', '--pr', '--repo', '--reviewer', '--branch',
+                   '--template', '--language'):
             i += 1
             if i >= len(args) or args[i] == '':
                 raise UsageError('missing value for {}'.format(arg))
@@ -1104,7 +1142,8 @@ def git_run(cwd, *args, check=True):
     try:
         proc = subprocess.run(command, capture_output=True, text=True)
     except OSError as exc:
-        raise BuildError('failed', 'could not run git: {}'.format(exc))
+        kind = 'no_git' if isinstance(exc, FileNotFoundError) else 'failed'
+        raise BuildError(kind, 'could not run git: {}'.format(exc))
     if check and proc.returncode != 0:
         detail = (proc.stderr or '').strip() or 'git exited with status {}'.format(
             proc.returncode)
@@ -1229,7 +1268,12 @@ def local_build(repo_dir, worktree, branch, base_ref, tasks, body, gh,
         raise BuildError('invalid_argument',
                          'the testing branch must differ from the base branch')
     selected = [task for task in (tasks or []) if isinstance(task, dict)]
-    git_run(repo_dir, 'fetch', 'origin')
+    try:
+        git_run(repo_dir, 'fetch', 'origin')
+    except BuildError as exc:
+        if exc.kind == 'no_git':
+            raise
+        raise BuildError('no_git', 'could not fetch origin: {}'.format(exc.message))
     git_run(repo_dir, 'worktree', 'add', '--detach', worktree,
             'origin/{}'.format(base_ref))
     git_run(worktree, 'switch', '-c', branch)
@@ -1294,7 +1338,12 @@ def local_build(repo_dir, worktree, branch, base_ref, tasks, body, gh,
                 'merge_notes': merge_notes, 'verification': verification,
                 'error': {'kind': 'verification_failed',
                           'message': '`{}` failed; the branch was not pushed'.format(failed)}}
-    git_run(worktree, 'push', '-u', 'origin', branch)
+    try:
+        git_run(worktree, 'push', '-u', 'origin', branch)
+    except BuildError as exc:
+        if exc.kind == 'no_git':
+            raise
+        raise BuildError('no_git', 'could not push {}: {}'.format(branch, exc.message))
     body_file = temp_body_file(body_text(body, merge_notes, verification))
     try:
         pr_url = gh.create_pr(repo or gh_repo(gh), base_ref, branch,
@@ -1310,8 +1359,17 @@ def local_build(repo_dir, worktree, branch, base_ref, tasks, body, gh,
 
 
 def branch_on_origin(repo_dir, branch):
-    """Whether `origin` already has the named head branch."""
-    output = git_run(repo_dir, 'ls-remote', '--heads', 'origin', branch).stdout
+    """Whether `origin` already has the named head branch.
+
+    A remote this executor cannot read is `no_git`: the caller must delegate the
+    build rather than guess that the branch is free.
+    """
+    try:
+        output = git_run(repo_dir, 'ls-remote', '--heads', 'origin', branch).stdout
+    except BuildError as exc:
+        if exc.kind == 'no_git':
+            raise
+        raise BuildError('no_git', 'could not read origin: {}'.format(exc.message))
     return bool((output or '').strip())
 
 
@@ -1321,6 +1379,38 @@ def existing_testing_pr(gh, repo, title, branch):
         if pr.get('title') == title or pr.get('head') == branch:
             return pr
     return None
+
+
+def branch_head(repo_dir, branch):
+    """The SHA `origin` carries for `branch`, or '' when there is no such head."""
+    output = git_run(repo_dir, 'ls-remote', '--heads', 'origin', branch).stdout.strip()
+    return output.split()[0] if output else ''
+
+
+def adoption(existing, title, branch, base_ref, repo_dir):
+    """Today's existing testing PR read back against the plan, never rebuilt.
+
+    Title, head branch and base ref are compared exactly; the head SHA is
+    compared with the remote branch's head when `git` can read it. A mismatch is
+    reported as data (`mismatch`), not repaired: the one-day PR is never renamed
+    or rebuilt. A `git` that cannot answer leaves `head_sha_matches` absent.
+    """
+    checks = []
+    for field, expected in (('title', title), ('head', branch), ('base_ref', base_ref)):
+        actual = str(existing.get(field) or '')
+        checks.append({'field': field, 'expected': expected, 'actual': actual,
+                       'ok': actual == expected})
+    result = {'adopted': True, 'pr': existing, 'checks': checks,
+              'mismatch': [check for check in checks if not check['ok']],
+              'head_sha': str(existing.get('head_sha') or ''), 'remote_head': ''}
+    try:
+        remote = branch_head(repo_dir, branch)
+    except BuildError:
+        remote = ''
+    if remote:
+        result['remote_head'] = remote
+        result['head_sha_matches'] = result['head_sha'] == remote
+    return result
 
 
 def host_config(repo):
@@ -1367,6 +1457,21 @@ def host_verify_commands(repo):
     return result
 
 
+def _no_git(options, config, tasks, day, base_ref, base_sha, repo, title, branch,
+            verb, elapsed):
+    """The `no_git` envelope, carrying the mechanical delegate task it falls back to."""
+    fallback = bratishka_testing.build_fallback(
+        tasks, config, day or date.today(), base_ref, base_sha,
+        repo=repo, title=title, branch=branch)
+    print(envelope(False, elapsed(), verb, error={
+        'kind': 'no_git',
+        'message': ('this executor cannot build or push the testing branch; delegate the '
+                    'mechanical merge and push to a coder task'),
+        'repo': repo, 'branch': branch, 'base_ref': base_ref, 'base_sha': base_sha,
+        'tasks': tasks, 'delegate': fallback}))
+    return 2
+
+
 def run_local(config, gh, options, elapsed):
     """Plan, confirm and build the testing PR locally; returns the exit code."""
     verb = 'bratishka-testing-pr-local'
@@ -1381,6 +1486,9 @@ def run_local(config, gh, options, elapsed):
     title = plan['title']
     base_ref = plan['base_ref']
     base_sha = plan['base_sha']
+    excluded = plan.get('excluded') or []
+    qa_team_unreadable = bool(plan.get('qa_team_unreadable'))
+    day = date.today()
     confirmed = set(options['include']) - set(options['exclude'])
     selected = {task.get('number') for task in tasks}
     if confirmed and selected != confirmed:
@@ -1392,34 +1500,43 @@ def run_local(config, gh, options, elapsed):
                         'nothing was written'),
             'repo': repo, 'branch': branch,
             'confirmed': sorted(confirmed), 'selected': sorted(selected),
-            'left': left, 'joined': joined, 'tasks': tasks}))
+            'left': left, 'joined': joined, 'tasks': tasks,
+            'excluded': excluded, 'qa_team_unreadable': qa_team_unreadable}))
         return 1
     worktree = str(Path(options['repo']).resolve() / '.artel' / 'run' / 'bratishka' /
                    'testing-pr-{}'.format(date.today().isoformat()))
-    if not tasks:
-        print(envelope(False, elapsed(), verb, error={
-            'kind': 'nothing_to_do',
-            'message': 'no source PR is ready for a testing PR'}))
-        return 1
-    try:
-        branch_exists = branch_on_origin(options['repo'], branch)
-    except BuildError as exc:
-        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
-    if branch_exists:
-        print(envelope(False, elapsed(), verb, error={
-            'kind': 'already_exists',
-            'message': 'the testing branch {} already exists on origin'.format(branch),
-            'branch': branch, 'repo': repo, 'worktree': worktree}))
-        return 1
     try:
         existing = existing_testing_pr(gh, repo, title, branch)
     except GhError as exc:
         return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
     if existing is not None:
+        data = adoption(existing, title, branch, base_ref, options['repo'])
+        data.update({'repo': repo, 'title': title, 'branch': branch, 'base_ref': base_ref,
+                     'base_sha': base_sha, 'tasks': tasks, 'excluded': excluded,
+                     'qa_team_unreadable': qa_team_unreadable, 'worktree': worktree})
+        print(envelope(True, elapsed(), verb, data=data))
+        return 0
+    if not tasks:
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'nothing_to_do',
+            'message': 'no source PR is ready for a testing PR',
+            'excluded': excluded, 'qa_team_unreadable': qa_team_unreadable}))
+        return 1
+    try:
+        branch_exists = branch_on_origin(options['repo'], branch)
+    except BuildError as exc:
+        if exc.kind == 'no_git':
+            return _no_git(options, config, tasks, day=day, base_ref=base_ref,
+                           base_sha=base_sha, repo=repo, title=title, branch=branch,
+                           verb=verb, elapsed=elapsed)
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    if branch_exists:
         print(envelope(False, elapsed(), verb, error={
             'kind': 'already_exists',
-            'message': 'the testing PR #{} already exists'.format(existing.get('number')),
-            'pr': existing, 'branch': branch, 'repo': repo, 'worktree': worktree}))
+            'message': ('the testing branch {} already exists on origin with no readable '
+                        'pull request; inspect it before rebuilding').format(branch),
+            'branch': branch, 'repo': repo, 'worktree': worktree,
+            'excluded': excluded}))
         return 1
     if Path(worktree).exists():
         print(envelope(False, elapsed(), verb, error={
@@ -1431,7 +1548,8 @@ def run_local(config, gh, options, elapsed):
     if options['dry_run']:
         print(envelope(True, elapsed(), verb, data={
             'repo': repo, 'title': title, 'branch': branch, 'base_ref': base_ref,
-            'base_sha': base_sha, 'tasks': tasks, 'worktree': worktree,
+            'base_sha': base_sha, 'tasks': tasks, 'excluded': excluded,
+            'qa_team_unreadable': qa_team_unreadable, 'worktree': worktree,
             'verify_commands': host_verify_commands(options['repo'])}))
         return 0
     if not options['yes']:
@@ -1440,7 +1558,8 @@ def run_local(config, gh, options, elapsed):
             'message': 'build and open the testing PR {}'.format(branch),
             'confirmation_required': True,
             'repo': repo, 'title': title, 'branch': branch, 'base_ref': base_ref,
-            'base_sha': base_sha, 'tasks': tasks, 'worktree': worktree}))
+            'base_sha': base_sha, 'tasks': tasks, 'excluded': excluded,
+            'qa_team_unreadable': qa_team_unreadable, 'worktree': worktree}))
         return 1
     checks_by_pr = {}
     for task in tasks:
@@ -1448,7 +1567,6 @@ def run_local(config, gh, options, elapsed):
             checks_by_pr[task.get('number')] = gh.checks(repo, task.get('number'))
         except GhError:
             checks_by_pr[task.get('number')] = None
-    day = date.today()
 
     def compose(merge_notes, verification):
         return bratishka_testing.build_body(
@@ -1461,7 +1579,12 @@ def run_local(config, gh, options, elapsed):
             verify_commands=host_verify_commands(options['repo']),
             allow_red_verify=options['allow_red_verify'],
             title=title, repo=repo)
-    except (BuildError, GhError) as exc:
+    except BuildError as exc:
+        if exc.kind == 'no_git':
+            return _no_git(options, config, tasks, day, base_ref, base_sha, repo, title,
+                           branch, verb, elapsed)
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    except GhError as exc:
         return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
     if result['conflicts']:
         print(envelope(False, elapsed(), verb, error={
@@ -1503,8 +1626,120 @@ def run_local(config, gh, options, elapsed):
     print(envelope(True, elapsed(), verb, data={
         'repo': repo, 'title': title, 'branch': branch, 'base_ref': base_ref,
         'base_sha': base_sha, 'pr_url': result['pr_url'], 'body_path': body_path,
-        'merge_notes': result['merge_notes'],
+        'merge_notes': result['merge_notes'], 'excluded': excluded,
+        'qa_team_unreadable': qa_team_unreadable,
+        'source_checks': [{'number': task.get('number'),
+                           'checks': checks_by_pr.get(task.get('number'))}
+                          for task in tasks],
         'verification': result['verification'], 'tasks': tasks}))
+    return 0
+
+
+def branch_sha(gh, repo, branch):
+    """The head SHA `gh` reports for a remote branch."""
+    return gh.call(['api', 'repos/{}/branches/{}'.format(repo, branch),
+                    '--jq', '.commit.sha']).strip()
+
+
+def run_open(config, gh, options, elapsed):
+    """Open the planned testing PR from a branch a delegated task already pushed.
+
+    The `no_git` path's second half: the executor cannot build here, a coder task
+    merged and pushed, and this call verifies the remote head against the SHA that
+    task reported before opening the PR with the fixed title and body. It never
+    builds, merges or pushes; a remote head that differs from the reported one is
+    `head_mismatch`, never a guess.
+    """
+    verb = 'bratishka-testing-pr-open'
+    try:
+        plan = bratishka_testing.plan(config, gh, include=options['include'],
+                                      exclude=options['exclude'])
+    except GhError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    tasks = plan['tasks']
+    repo = plan['repo']
+    branch = plan['branch']
+    title = plan['title']
+    base_ref = plan['base_ref']
+    if not tasks:
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'nothing_to_do',
+            'message': 'no source PR is ready for a testing PR',
+            'excluded': plan.get('excluded') or [],
+            'qa_team_unreadable': bool(plan.get('qa_team_unreadable'))}))
+        return 1
+    confirmed = set(options['include']) - set(options['exclude'])
+    selected = {task.get('number') for task in tasks}
+    if confirmed and selected != confirmed:
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'changed_plan',
+            'message': 'the confirmed source set changed before the PR was opened',
+            'repo': repo, 'branch': branch,
+            'confirmed': sorted(confirmed), 'selected': sorted(selected),
+            'left': sorted(confirmed - selected), 'joined': sorted(selected - confirmed),
+            'tasks': tasks}))
+        return 1
+    try:
+        existing = existing_testing_pr(gh, repo, title, branch)
+    except GhError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    if existing is not None:
+        data = adoption(existing, title, branch, base_ref, options['repo'])
+        data.update({'repo': repo, 'title': title, 'branch': branch, 'base_ref': base_ref,
+                     'tasks': tasks, 'excluded': plan.get('excluded') or [],
+                     'qa_team_unreadable': bool(plan.get('qa_team_unreadable'))})
+        print(envelope(True, elapsed(), verb, data=data))
+        return 0
+    try:
+        head = branch_sha(gh, repo, branch)
+    except GhError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    if not head:
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'not_found',
+            'message': 'the branch {} is not on the remote; the delegated task did not '
+                       'push it'.format(branch),
+            'repo': repo, 'branch': branch}))
+        return 1
+    if options['head_sha'] and head != options['head_sha']:
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'head_mismatch',
+            'message': ('the remote head of {} is {}, not the {} the task reported; the PR '
+                        'was not opened').format(branch, head, options['head_sha']),
+            'repo': repo, 'branch': branch, 'remote_head': head,
+            'reported_head': options['head_sha']}))
+        return 1
+    checks_by_pr = {}
+    for task in tasks:
+        try:
+            checks_by_pr[task.get('number')] = gh.checks(repo, task.get('number'))
+        except GhError:
+            checks_by_pr[task.get('number')] = None
+    day = date.today()
+    body = bratishka_testing.build_body(tasks, config, day, base_ref, head, checks_by_pr,
+                                        options['merge_notes'], options['verify'])
+    body_file = temp_body_file(body)
+    try:
+        pr_url = gh.create_pr(repo, base_ref, branch, title, body_file, assignee='@me')
+    except GhError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    finally:
+        try:
+            os.unlink(body_file)
+        except OSError:
+            pass
+    journal_append(options['repo'], 'testing-pr-open',
+                   [task.get('number') for task in tasks], [pr_url])
+    print(envelope(True, elapsed(), verb, data={
+        'repo': repo, 'title': title, 'branch': branch, 'base_ref': base_ref,
+        'head_sha': head, 'pr_url': pr_url,
+        'excluded': plan.get('excluded') or [],
+        'qa_team_unreadable': bool(plan.get('qa_team_unreadable')),
+        'source_checks': [{'number': task.get('number'),
+                           'checks': checks_by_pr.get(task.get('number'))}
+                          for task in tasks],
+        'merge_notes': options['merge_notes'], 'verification': options['verify'],
+        'tasks': tasks}))
     return 0
 
 
@@ -1580,6 +1815,15 @@ def _fact_file(path, what):
             'invalid_config', 'the {} file {} is not JSON: {}'.format(what, path, exc))
 
 
+def _text_file(path, what):
+    """One text file the skill wrote, or a config error naming it."""
+    try:
+        return Path(path).read_text(encoding='utf-8')
+    except OSError as exc:
+        raise bratishka_config.ConfigError(
+            'missing_config', 'cannot read the {} file {}: {}'.format(what, path, exc))
+
+
 def _gate_file(path):
     """The gate facts the skill wrote, validated so a typo cannot fail the gate open."""
     gate = _fact_file(path, 'gate')
@@ -1652,10 +1896,14 @@ def delegate_closeout_data(options):
     """One finished task against its pull request; reads files, writes nothing."""
     task = _fact_file(options['task'], 'task') if options['task'] else None
     pr = _fact_file(options['pr'], 'pull request') if options['pr'] else None
+    template = _text_file(options['template'], 'pull-request template') \
+        if options['template'] else None
+    language = options['language'] or bratishka_config.pr_language(options['repo'])
     return bratishka_delegate.closeout(options['key'], task,
                                        pr if isinstance(pr, dict) else None,
                                        expect_reviewer=options['reviewer'],
-                                       expected_branch=options['branch'])
+                                       expected_branch=options['branch'],
+                                       template=template, language=language)
 
 
 def run_delegate_closeout(config, gh, options, elapsed):
@@ -2336,6 +2584,8 @@ def main(argv=None, gh=None, dashboard=None):
         parser = parse_prompt
     elif command == 'testing-pr-local':
         parser = parse_local
+    elif command == 'testing-pr-open':
+        parser = parse_open_from_branch
     elif command == 'testing-pr-verify':
         parser = parse_verify
     elif command == 'findings':
@@ -2369,7 +2619,7 @@ def main(argv=None, gh=None, dashboard=None):
     except bratishka_config.ConfigError as exc:
         return fail(exc.kind, exc.message)
 
-    if command in ('testing-pr-cancel', 'testing-pr-local', 'return-pr'):
+    if command in ('testing-pr-cancel', 'testing-pr-local', 'testing-pr-open', 'return-pr'):
         adapter = host_vcs_adapter(options['repo'])
         if adapter != 'github-cli':
             return fail('adapter_not_github',
@@ -2398,6 +2648,8 @@ def main(argv=None, gh=None, dashboard=None):
         return run_prompt(config, client, options, elapsed)
     if command == 'testing-pr-local':
         return run_local(config, client, options, elapsed)
+    if command == 'testing-pr-open':
+        return run_open(config, client, options, elapsed)
     if command == 'testing-pr-verify':
         dash = dashboard
         if dash is None and config['dashboardUrl']:

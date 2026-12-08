@@ -107,6 +107,10 @@ implementer for it (`${ARTEL_ROOT}/docs/task-queue.md` §2, fix-writer rule):
 `<project>` is `knowledge.project` from `.artel/config.json`; `<TICKET_ID>` is the canonical
 key, without the phase suffix.
 
+When `docs.dartdoc.enabled` is `true` and the change touches public Dart API, check the
+documentation against the inventory `${ARTEL_ROOT}/docs/dartdoc.md` requires: a public declaration
+with no comment and no recorded exclusion is a finding, and a getter and its setter are one unit.
+
 ## Report
 
 Wait for the agent to finish and relay its summary. In task mode the summary is the verdict

@@ -37,7 +37,10 @@ The `.artel/` directory is artel's whole footprint in the host repo:
   template's convention: every `$NAME` slot sits under an HTML comment whose first word is its
   rule — `required` (always rendered, never empty), `keep` (always rendered, left empty for
   the reader when there is nothing to say) or `optional` (omitted when empty). Committed, like
-  the config.
+  the config. **Precedence:** the host's per-type override, then the single host override, then
+  the skill's team-shaped asset; within the asset, a heading or table label missing from
+  `assets/templates/headings.json` for `language.pr` keeps the template's own literal and the
+  report says so.
 - `.artel/run/` — host-writable run state, journals and the per-task worker reports (contract
   defined separately, alongside the autonomous-run rules). Not committed; add it to the host
   `.gitignore`.
@@ -123,6 +126,15 @@ placeholder the init interview replaces.
   "design": {
     "figma": false
   },
+  "docs": {
+    "dartdoc": {
+      "enabled": false,
+      "paths": [],
+      "analyzeCommand": "fvm dart analyze --fatal-warnings --fatal-infos",
+      "docCommand": "fvm dart doc --validate-links",
+      "requireOnPublicDeclarations": false
+    }
+  },
   "specs": {
     "dir": "specs/.current",
     "releases": "specs/releases",
@@ -163,7 +175,10 @@ placeholder the init interview replaces.
       "handoffStatus": "",
       "reviewerLogin": "",
       "branchPrefix": "auto",
-      "maxBatch": 5
+      "maxBatch": 5,
+      "acField": "",
+      "promptRules": [],
+      "fallbackAgentComment": false
     },
     "return": {
       "status": "",
@@ -455,6 +470,24 @@ The PR **title** is always English — `language.pr` never applies to it.
 `true` enables the design-analysis stage. Even then it is runtime-optional: with no Figma MCP
 connected the stage skips silently and the pipeline continues.
 
+### `docs` — API documentation
+
+The keys `/artel-dartdoc` reads ([dartdoc.md](dartdoc.md)). All optional; a host that documents no
+public Dart API leaves the block out. Every key is read by the skill at call time; there is no
+engine loader.
+
+| Key | Type | Default | Allowed values / notes | Consumed by |
+|---|---|---|---|---|
+| `docs.dartdoc.enabled` | boolean | `false` | `true` starts the stage. Unset or `false`: `/artel-dartdoc` says the stage is not configured and stops. | `artel-dartdoc` |
+| `docs.dartdoc.paths` | array of strings | `[]` | Repo-relative paths the inventory covers. Empty: the invocation's paths, or the package root. | `artel-dartdoc` |
+| `docs.dartdoc.analyzeCommand` | string | `"fvm dart analyze --fatal-warnings --fatal-infos"` | The focused analyzer command, run once before the documentation command. A missing tool is reported blocked, never passed. | `artel-dartdoc`, `artel-dartdoc-writer` |
+| `docs.dartdoc.docCommand` | string | `"fvm dart doc --validate-links"` | The documentation generation and link validation, run from the package root. Empty: skipped and reported as not configured. | `artel-dartdoc`, `artel-dartdoc-writer` |
+| `docs.dartdoc.requireOnPublicDeclarations` | boolean | `false` | `true`: every public declaration in the inventory must carry a documentation comment; a getter and its setter count as one unit. | `artel-dartdoc`, `artel-dartdoc-writer` |
+
+`verify.fast` is the repository's own focused gate and runs on the touched paths alongside these
+commands. Analyzer rules such as `public_member_api_docs` are used only when the host configures
+them; the stage never changes lint policy itself.
+
 ### `specs` — the spec trail
 
 | Key | Type | Default | Allowed values / notes | Consumed by |
@@ -633,7 +666,7 @@ router whether those two routes are live.
 | `bratishka.baseRef` | string | `""` | Empty: the repo's default branch from `gh repo view`. | Testing-PR planning, `update-branch`, merge notes |
 | `bratishka.teams.codeReview` | string | `""` | Team slug whose `APPROVED` review counts as a code review. Empty: any `APPROVED` not from the bot and not from a configured QA login. | Approval classification |
 | `bratishka.teams.qa` | string | `""` | Team slug whose `APPROVED` review counts as QA approval. | Approval classification, `merge-approved` |
-| `bratishka.qaLogins` | array of strings | `[]` | Fallback when the QA team cannot be read (`read:org` missing). | Approval classification |
+| `bratishka.qaLogins` | array of strings | `[]` | Fallback when the QA team cannot be read (`read:org` missing). Empty with `teams.qa` set and unreadable: the testing-PR plan reports `qa_team_unreadable` and the QA state is never called "not approved". | Approval classification |
 | `bratishka.excludeTitlePatterns` | array of strings | `[]` | Case-insensitive substrings, or regexes prefixed `re:`, that drop a bot PR from the queue — for a repo that shares the bot account with scheduled automation (dependency bumps). | Queue construction |
 | `bratishka.fixCommand` | string | `"/agent"` | The command word the bot recognizes. | `request-fix` |
 | `bratishka.spawn.adapter` | string | `"manual"` | `"manual"` \| `"client-api"` \| `"mcp"` — how the testing-PR coder task is started. `"client-api"` needs `spawn.tokenEnv`, `"mcp"` needs `spawn.mcpToolPrefix`; without them it falls back to `"manual"`. | `testing-pr` |
@@ -649,6 +682,9 @@ router whether those two routes are live.
 | `bratishka.delegate.reviewerLogin` | string | `""` | GitHub login requested as reviewer on every delegated pull request. **Empty (the default): no reviewer is requested and no login is resolved** — never `gh api user`, never the ticket's reporter or assignee. A configured login is the only source; a missing one is a gap closeout reports. | `delegate` |
 | `bratishka.delegate.branchPrefix` | string | `"auto"` | `"auto"` \| `"feature"` \| `"bugfix"` \| `""`. `"auto"` derives `bugfix` from a defect issue type and `feature` otherwise; an explicit value is used verbatim; `""` disables the prefix and keeps the `KEY-slug` name. The planned branch is `<prefix>/<KEY>-<slug>[-v<N>]` and `delegate-closeout --branch` checks the bot's head against it. | `delegate` |
 | `bratishka.delegate.maxBatch` | integer | `5` | A batch larger than this is reported with its count and asked about before spawning: each issue is a full agent run. | `delegate` |
+| `bratishka.delegate.acField` | string | `""` | Jira custom-field id holding the acceptance criteria, e.g. `customfield_10000`. Empty: the description's `## AC` / `## Acceptance criteria` section is used instead. Neither present → no `Acceptance criteria` block in the prompt; criteria are never invented. | `delegate` |
+| `bratishka.delegate.promptRules` | array of strings | `[]` | Repository-convention bullets appended verbatim to every delegated task's constraints, one bullet each. Empty by default; a host ships its own rules here rather than the engine hardcoding any. | `delegate` |
+| `bratishka.delegate.fallbackAgentComment` | boolean | `false` | Opt-in fallback when the task surface is unavailable but an open pull request for the key exists: post the prompt as a line-anchored `/agent` comment on that PR and poll for the bot's summary comment. It cannot create a PR and cannot move the ticket. | `delegate` |
 | `bratishka.return.status` | string | `""` | The status name a handed-back task goes to, matched **exactly** against the available transitions. Empty: resolve the `return` intent from the alias lists in [tracker-status.md](tracker-status.md). An explicit value never falls back to an alias. | `return-to-human` |
 | `bratishka.return.addLabels` | array of strings | `["human-only"]` | Labels the hand-back adds to the ticket: the marker that stops the task being read as bot work. A label the ticket already carries is reported and not re-added; a blank label is `invalid_config`. | `return-to-human` |
 | `bratishka.return.removeLabels` | array of strings | `[]` | Labels the hand-back removes, for a host whose bot owns a work label of its own. A label the ticket never carried is reported and not removed; naming the same label in both lists is `invalid_config`. | `return-to-human` |

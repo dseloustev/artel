@@ -105,6 +105,10 @@ Implement the next incomplete task now, per your agent definition's workflow:
    you start, `done` when you flip the box, `blocked` on any other exit; a missing row is
    `row not found; file only`, not an error. If the task carries a `[HITL: …]` tag, STOP and
    return `HITL: <reason>` instead of implementing — the orchestrator owns that pause.
+1a. When the task adds or changes public Dart API and `docs.dartdoc.enabled` is `true`, invoke
+   `/artel-dartdoc --mode new <the touched paths>` before the task gate and carry its report into
+   yours; a validation check it reports blocked stays blocked. A host without the stage skips this
+   line, never invents documentation.
 2. Implement directly (no proposal step). Apply the task gate (`${ARTEL_ROOT}/docs/gates.md`
    §1) through the verify loop (max MAX_VERIFY_ITERATIONS = 4) of the `/artel-inner-loop` skill:
    `verify.fast` on the changed paths, then `verify.test` on the test files you touched and on

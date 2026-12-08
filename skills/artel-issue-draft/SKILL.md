@@ -6,6 +6,8 @@ argument-hint: "<text | file-path> [--type task|bug|epic] [--local]"
 
 # Drafting a Jira issue
 
+Adapted from ai-plugins plugins/flutter (flutter-jira-formatting, v0.3.0).
+
 Turn free text — or a local `.txt`/`.md` file — into a **summary** and a **description that
 follows the template for its issue type** (task, bug or epic), saved to one local file. The
 description block pastes into the tracker's description field as-is. Creating or submitting
@@ -280,6 +282,23 @@ what fills it; the `$NAME` placeholders are the slots:
   "TBD", "—" or "no data".
 - **`optional`** — omitted, heading included, when its slot is empty. Never pad.
 
+**Order and composition invariants.** Sections render in the template's order. The separator
+after the bug's summary is mandatory whenever the template carries one. An `optional` block is
+dropped together with its heading. Adding a section the template does not define — an AC block
+in a bug, a "Related" block anywhere — is a defect, not an enrichment: a retrieved fact with no
+slot goes to Also found.
+
+**Headings and table labels — the language map.** The shipped templates carry the generic
+literals; `assets/templates/headings.json` holds, per type, every heading and table label of
+that type's template with an entry per language. After the skeleton is filled and its comments
+stripped, render every heading's text and every table label through
+`headings.json[<type>].headings` / `.labels` for `language.pr`. A language with no entry keeps
+the template's literal, and the report names each entry that fell back. Never translate a
+heading by improvisation, and never leave a template literal in a draft whose `language.pr` has
+an entry: the `ru` draft carries the map's `ru` headings, exactly as the team asset spells them.
+A host override's headings and labels are looked up the same way; one the map does not know
+keeps its literal.
+
 Section and placeholder names here are the shipped templates'; a host override is read by its
 comments' rules, not by these names. Each shipped template has a worked example beside it —
 `assets/templates/task.example.md`, `bug.example.md` and `epic.example.md`: an input, then the
@@ -366,19 +385,26 @@ working directory, `<slug>` a short ASCII/transliterated slug of the summary (e.
   default such as Platform `All`) / `empty` (a `keep` place left for the reader).
 - **Source lines** — the scout's line per source (for kartoteka with its per-source last-sync
   lines), the §0 configuration line when there is one, or `scout: error — <text>`.
+- When `headings.json` has no entry for `language.pr`, the headings and labels that kept the
+  template's literal, named one by one; omit when every entry resolved.
 - **Also found** — retrieved facts not placed in the description, each with its reference;
   omit when none.
 - When a host override marks no block `required`, say so.
 
 ## Self-verify before finishing
 
-- [ ] Everything in `language.pr`, headings and table labels included (product names and
-      abbreviations as written); retrieved facts paraphrased and attributed.
+- [ ] Everything in `language.pr`; every heading and table label rendered from `headings.json`,
+      with no template literal left where the map has an entry (product names and abbreviations
+      as written); retrieved facts paraphrased and attributed.
+- [ ] Sections in the template's order; the bug's separator present; every empty `optional`
+      block gone with its heading; no section the template does not define.
 - [ ] Summary ≤ 255 characters.
 - [ ] Type picked by §2's first matching rule; the template is that type's.
 - [ ] Dialect matches `tracker.adapter` — never a mismatched dialect; for Jira wiki, every
       rule in the reference file holds (bare links, `-` bullets, `#` numbering, no blank line
-      inside a list, `| |` empty cells, escaped braces, `----` separators, no Markdown).
+      inside a list, `| |` empty cells, escaped braces, `----` separators, no Markdown). The
+      team asset's `---` is the recorded deviation, not the rule: three hyphens render as an
+      em dash, so the rendered separator stays `----`.
 - [ ] No invented facts — no expected behaviour the source does not state; every retrieved fact
       carries its reference; no `⚠ NON-CURRENT` fact closed a gap.
 - [ ] Retrieved facts: at most 6 in the description (3 code), in house style; none in AC,

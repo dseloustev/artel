@@ -3,7 +3,8 @@
 The crew — one `.md` per agent (frontmatter + system prompt): analyst, figma-analyst, researcher,
 planner, task-planner, tasklist-writer, vision-writer, implementer, reviewer, qa, validator,
 tech-writer, issue-scout (context for `issue-draft`, outside the pipeline), collaborative-reviewer
-(the read-only analysis worker behind `/artel-collaborative-review`, outside the pipeline).
+(the read-only analysis worker behind `/artel-collaborative-review`, outside the pipeline),
+dartdoc-writer (the comment writer behind `/artel-dartdoc`, outside the pipeline).
 
 Agent bodies must stay project-agnostic — host specifics come from `.artel/config.json`
 (see [design.md](design.md#genericization-strategy)). Code navigation is the one
@@ -36,6 +37,7 @@ passes no model, so the child inherits the caller's:
 | `researcher`, `issue-scout`, `figma-analyst` — research and context gathering | `planner.research` |
 | `analyst`, `vision-writer` — the PRD and the vision | `planner.analysis` |
 | `collaborative-reviewer` | `agents.collaborative-reviewer` |
+| `dartdoc-writer` | `agents.dartdoc`, then `planner.default` when unset |
 | every other agent | `agents.<name>` |
 
 The four kind sites share a fallback inside the block: an unset `planner.<kind>` resolves

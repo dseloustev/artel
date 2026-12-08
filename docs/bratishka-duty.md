@@ -157,6 +157,32 @@ the rendered title and the composed body (`testing-pr-local`). A conflict stops 
 files, no push and the worktree kept; a red verification stops it before the push unless
 `--allow-red-verify` was passed.
 
+**A dropped PR is named.** The plan returns `excluded`: every open PR it considered and dropped,
+with the reason that dropped it — `draft`, `testing PR`, `title matched excludeTitlePatterns`,
+`no human code approval`, `QA already approved`, or `review state unreadable (teams.codeReview)`.
+The skill shows the list beside the plan; a silent drop is a defect. When `teams.qa` is configured
+but unreadable and `qaLogins` is empty, the plan sets `qa_team_unreadable` and every affected
+candidate keeps `qa_unknown: true`: the skill says per PR that the QA state is unknown and names
+the missing `read:org` permission. Unknown is never "not approved".
+
+**One PR per day, adopted rather than refused.** When today's PR already exists,
+`testing-pr-local` returns `adopted` with the read-back `checks` (title, head branch, base ref) and,
+when `git` can read the remote, `head_sha_matches`. The branch is never rebuilt, the PR is never
+renamed and no second one is opened. A branch on `origin` with no readable PR is `already_exists`
+and stops; adoption is for a PR, not a bare branch.
+
+**An executor without `git` delegates the mechanical part.** `testing-pr-local` answers
+`no_git` when it cannot run `git`, reach the network or push. The error carries `delegate`: a
+ready-made coder prompt that creates the planned branch from the plan's base sha, merges each
+confirmed head as-is with one `git merge --no-ff` and pushes once — and nothing else. The prompt
+forbids, verbatim, PR creation, pushing to the base or a source branch, conflict resolution, any
+commit other than the merge commits, and rebase/squash/force. The skill spawns that one task, then
+verifies the branch head SHA it reports against the remote (`gh api repos/<repo>/branches/<branch>`)
+and opens the PR through `testing-pr-open --head-sha <sha>`, which compares the remote head before
+opening and refuses a mismatch. A task that failed only because it was forbidden to open a PR is
+judged by the verified SHA and reported as such; a conflict or branch protection is reported
+verbatim. With no task surface configured the run says **fallback not configured** and stops.
+
 **The branch is merge-only and the tree is clean.** Two invariants are checked before the push and
 never repaired afterwards: `git log --first-parent --no-merges origin/<base>..HEAD` prints nothing
 and `git rev-list --first-parent --merges --count` equals the number of merged source PRs
@@ -171,7 +197,8 @@ conflict with a fixed title by adding that key, because its completion gate refu
 check. The title is a duty contract, so the agent that has that rule never writes it. The engine
 still exposes `testing-pr-prompt` and its `Run id: artel-<uuid>` correlation for a host that
 delegates the work to a bot task, but this skill does not use them: that path cannot keep the exact
-title while a metadata check demands a key.
+title while a metadata check demands a key. The one exception is the `no_git` fallback, which
+delegates the branch build alone; the skill still opens the PR with the fixed title.
 
 **A rejected metadata check is reported, never renamed.** A repository whose metadata check
 requires a ticket-key prefix rejects a bare `Testing …` title. On this PR the check is cosmetic —
@@ -379,6 +406,21 @@ repository's own pull-request template and the output language, and — only whe
 the login travels in the prompt and is applied with `gh pr edit --add-reviewer`. Empty means no
 reviewer is requested and no login is ever resolved with `gh api user`.
 
+**Acceptance criteria come from the issue, or not at all.** `delegate.acField` names the tracker
+field that holds them; with it unset, the description's `## AC` / `## Acceptance criteria` section
+is read instead. The criteria render as bullets under an `Acceptance criteria` line, and when
+neither source yields one the block is omitted — the engine never invents a criterion.
+`delegate.promptRules` appends repository conventions as extra constraint bullets, verbatim and in
+order, one bullet per entry; empty by default, so a host's rules live in its config and never in
+the engine. A shape:
+
+```json
+"promptRules": [
+  "Edit only the source locale file; regenerate it instead of hand-editing generated code.",
+  "Never push or publish localization strings; a human does that after approval."
+]
+```
+
 **The gate runs before the spawn.** The skill reads the open pull requests carrying each key and the
 non-terminal tasks this run recorded, and `delegate-plan --gate` answers `blocked` for an open PR
 and `needs-decision` for a recorded task — never a spawn. A task it cannot tie to a key is reported
@@ -407,6 +449,31 @@ was asked for. `send_back` follows the gaps. The skill then calls
 `continue_task(task_id, prompt)` with the gap verbatim, so the same branch and pull request update.
 A task whose completion gate stayed red **with** a pull request is `completed` with `gate_failed`
 set: the pull request is the artifact and the gate is a separate finding.
+
+**The body is checked against the repository, not against a prose ideal.** The skill reads the
+target repository's pull-request template — `.github/PULL_REQUEST_TEMPLATE.md`, its directory
+variant, or the root file; `gh api repos/<owner>/<repo>/contents/... --jq .content` when the
+repository is not in the workspace — writes it to a file and passes `--template`. With a template,
+the body must carry its headings in its order and may not keep an `<!-- … -->` placeholder; without
+one, a short body passes and the report says the repository has none (`pr_template: false`). The
+body's language is `language.pr`, passed as `--language`: a `ru` body must carry Cyrillic, an `en`
+body must not, and any other configured language is not guessed at. `pr.json`'s `assignees` must be
+empty — a reviewer is requested, an assignee never is. Each failing check is a gap, named verbatim
+in the send-back prompt, re-checked afterwards, and reported even when it gets fixed.
+
+**Nobody is grouped.** Artel deliberately does not implement a `grouping: single` mode: one task,
+one branch and one pull request per ticket is the invariant the history depends on. A request to
+implement several keys at once is still one task per key.
+
+**The 8-hex marker is a decision, never a resend.** The service generates `task_marker`; a coder
+branch can carry its 8-hex tail although the scheme forbids it. `continue_task` cannot rename a
+branch, so `delegate-closeout` reports that branch as `needs-decision`: never a resend, never a trim
+and never a close. Once a human closes the pull request, a later run takes the next `-vN`.
+
+**The idempotency key has a residual risk.** `idempotency_key` is active-scoped per API client: it
+protects a retry from this client and does not guarantee a stop when another client already runs a
+task for the same key. The pre-spawn gate narrows that gap only for the tasks this run can see; the
+batch-wide attribution gap names the others.
 
 ## Returning a task to a human
 

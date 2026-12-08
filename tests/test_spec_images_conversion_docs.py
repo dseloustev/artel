@@ -22,7 +22,8 @@ import kartoteka_http as kh  # noqa: E402
 # (tests/test_spec_store_conversion_docs.py, OUTSIDE_TRAIL).
 AGENTS = sorted(p.stem for p in (ROOT / 'agents').glob('*.md')
                 if p.name != 'README.md' and p.stem != 'artel-issue-scout'
-                and p.stem != 'artel-collaborative-reviewer')
+                and p.stem != 'artel-collaborative-reviewer'
+                and p.stem != 'artel-dartdoc-writer')
 
 STOCK = ('Evidence text (`review/findings.json`, `verify/`) and `.active_ticket` '
          'stay files on both paths. On the kartoteka path, images under the trail (`design/`, '

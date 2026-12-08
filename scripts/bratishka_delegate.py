@@ -69,7 +69,7 @@ Context
 
 Description (verbatim from the tracker)
 {description}
-
+{acceptance_block}
 Constraints
 - Fix the root cause, not the symptom: trace the reported problem to the defect and fix it
   at its origin. A guard, a retry or a UI patch that hides the symptom is not a fix. When the
@@ -77,7 +77,7 @@ Constraints
   evidence, the reason it cannot be fixed here, and the follow-up; label the shipped change a
   mitigation.
 - Create the branch `{branch}` and open the pull request with the title `{title}`.
-{branch_rule}- Fill the pull-request description from the repository's own template, in {language}: keep its
+{rule_lines}{branch_rule}- Fill the pull-request description from the repository's own template, in {language}: keep its
   headings, order and checklists, and replace every placeholder with real content.
 {reviewer_line}- Do not put anyone in the assignees — not on the pull request and not on the ticket.
 - Follow the repository's `AGENTS.md` and its documented conventions.
@@ -227,7 +227,95 @@ def _decide(transition, current):
     return result
 
 
-def issue_facts(issue):
+def _field_text(value):
+    """One tracker field as plain text: a string as-is, a rich document flattened.
+
+    A description or custom field may arrive as a string, a list of blocks or an
+    Atlassian Document Format object. Only `text` nodes carry words; block nodes
+    separate them, so a paragraph never runs into the next one.
+    """
+    if isinstance(value, str):
+        return value.strip()
+    parts = []
+
+    def walk(node):
+        if isinstance(node, str):
+            parts.append(node)
+            return
+        if isinstance(node, list):
+            for child in node:
+                walk(child)
+            return
+        if not isinstance(node, dict):
+            return
+        if node.get('type') == 'text' and isinstance(node.get('text'), str):
+            parts.append(node['text'])
+        for child in node.get('content') or []:
+            walk(child)
+        if node.get('type') in ('paragraph', 'heading', 'listItem', 'codeBlock', 'hardBreak'):
+            parts.append('\n')
+
+    walk(value)
+    return re.sub(r'\n\s*\n+', '\n', ''.join(parts)).strip()
+
+
+# A section heading a tracker description may carry its criteria under.
+AC_HEADING_RE = re.compile(r'^\s*(?:#{1,6}\s*)?(?:AC|Acceptance criteria)\s*:?\s*$',
+                           re.IGNORECASE)
+# A bullet or numbered marker, so an AC bullet never keeps its own marker.
+BULLET_RE = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+')
+# Any other heading, which ends an AC section.
+SECTION_RE = re.compile(r'^\s*#{1,6}\s+\S')
+
+
+def criteria_from_description(description):
+    """The bullets under an `## AC` / `## Acceptance criteria` section, or `[]`."""
+    collected = []
+    inside = False
+    for line in str(description or '').splitlines():
+        if AC_HEADING_RE.match(line):
+            inside = True
+            continue
+        if not inside:
+            continue
+        if SECTION_RE.match(line):
+            break
+        text = BULLET_RE.sub('', line).strip()
+        if text:
+            collected.append(text)
+    return collected
+
+
+def acceptance_criteria(facts, ac_field=''):
+    """The acceptance criteria the prompt carries, or `[]` when the issue states none.
+
+    A configured `delegate.acField` is authoritative: its value is read, never the
+    description's own section. With no field configured, the description's `## AC`
+    or `## Acceptance criteria` section is used. Nothing is ever invented.
+    """
+    if ac_field:
+        text = facts.get('ac') or ''
+        return [BULLET_RE.sub('', line).strip()
+                for line in text.splitlines() if line.strip()]
+    return criteria_from_description(facts.get('description'))
+
+
+def _acceptance_block(criteria):
+    """The `Acceptance criteria` paragraph `PROMPT_TEMPLATE` fills, or `''`."""
+    items = [str(item).strip() for item in criteria or [] if str(item).strip()]
+    if not items:
+        return ''
+    return '\nAcceptance criteria\n{}\n'.format(
+        '\n'.join('- {}'.format(item) for item in items))
+
+
+def _rule_lines(rules):
+    """`delegate.promptRules` as constraint bullets, verbatim, one per line."""
+    return ''.join('- {}\n'.format(str(rule).strip())
+                   for rule in rules or [] if str(rule).strip())
+
+
+def issue_facts(issue, ac_field=''):
     """`(summary, description, url, current_status, done)` from one issue payload."""
     fields = issue.get('fields') if isinstance(issue, dict) else None
     fields = fields if isinstance(fields, dict) else {}
@@ -236,14 +324,18 @@ def issue_facts(issue):
                                                           dict) else {}
     kind = fields.get('issuetype') if isinstance(fields.get('issuetype'), dict) else {}
     done = _norm(category.get('key')) == 'done'
-    return {
+    facts = {
         'summary': str(fields.get('summary') or '').strip(),
-        'description': str(fields.get('description') or '').strip(),
+        'description': _field_text(fields.get('description')),
         'url': str(issue.get('url') or issue.get('self') or '').strip(),
         'current': str(status.get('name') or '').strip(),
         'type': str(kind.get('name') or '').strip(),
         'done': done,
+        'ac': '',
     }
+    if ac_field:
+        facts['ac'] = _field_text(fields.get(ac_field))
+    return facts
 
 
 def issue_outcome(issue):
@@ -284,9 +376,10 @@ def _reviewer_line(reviewer):
 
 
 def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
-                  branch_rule=''):
+                  branch_rule='', acceptance='', rules=()):
     """The values `PROMPT_TEMPLATE` fills, one dict per issue."""
     return {
+        'acceptance_block': acceptance,
         'base_ref': base_ref or 'the repository default',
         'branch': branch,
         'branch_rule': branch_rule,
@@ -295,6 +388,7 @@ def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
         'language': language or 'en',
         'repo': repo,
         'reviewer_line': _reviewer_line(reviewer),
+        'rule_lines': _rule_lines(rules),
         'summary': facts['summary'],
         'title': title,
         'url': facts['url'] or 'not provided',
@@ -408,7 +502,69 @@ def _branch_gap(pr, expected_branch):
     return True, '', (expected_title if title != expected_title else '')
 
 
-def closeout(key, task, pr, expect_reviewer='', expected_branch=''):
+# A Markdown heading in a pull-request body or a repository template.
+HEADING_RE = re.compile(r'^(#{1,6})\s+(.+?)\s*$', re.MULTILINE)
+# A Cyrillic letter, the one detectable mark of a Russian body.
+CYRILLIC_RE = re.compile('[Ѐ-ӿ]')
+
+
+def _headings(text):
+    """Every Markdown heading's text, in order, lower-cased and without a trailing colon."""
+    return [match.group(2).strip().rstrip(':').strip().lower()
+            for match in HEADING_RE.finditer(str(text or ''))]
+
+
+def _assignees(pr):
+    """The logins a pull request carries as assignees."""
+    found = []
+    for entry in pr.get('assignees') or []:
+        if isinstance(entry, dict):
+            entry = entry.get('login') or entry.get('name') or ''
+        entry = str(entry).strip()
+        if entry:
+            found.append(entry)
+    return found
+
+
+def _language_gap(body, language):
+    """The body's language against `language.pr`, for the languages that can be told apart.
+
+    `ru` must carry Cyrillic and `en` must not; any other configured language is
+    not guessed at, so it never produces a gap. An empty body is the empty-body
+    gap's business.
+    """
+    if not body.strip():
+        return ''
+    has_cyrillic = CYRILLIC_RE.search(body) is not None
+    if language == 'ru' and not has_cyrillic:
+        return 'the pull-request body is not written in ru'
+    if language == 'en' and has_cyrillic:
+        return 'the pull-request body is not written in en'
+    return ''
+
+
+def _template_gaps(body, template):
+    """The gaps between a pull-request body and the repository's own template."""
+    gaps = []
+    wanted = _headings(template)
+    found = _headings(body)
+    missing = []
+    index = 0
+    for heading in wanted:
+        try:
+            index = found.index(heading, index) + 1
+        except ValueError:
+            missing.append(heading)
+    if missing:
+        gaps.append('the pull-request body does not follow the repository template: '
+                    'missing or out of order: {}'.format(', '.join(missing)))
+    if '<!--' in template and '<!--' in body:
+        gaps.append('the pull-request body still carries an unfilled <!-- --> placeholder')
+    return gaps
+
+
+def closeout(key, task, pr, expect_reviewer='', expected_branch='', template=None,
+             language='en'):
     """One finished task's outcome, with the gaps a send-back would fix.
 
     The pull request is the artifact: a task whose completion gate stayed red
@@ -419,19 +575,34 @@ def closeout(key, task, pr, expect_reviewer='', expected_branch=''):
     against `pr['reviewers']`, the logins the skill read from the pull request.
     `expected_branch` is the plan's branch: a head outside the scheme, or one
     whose slug differs, makes the outcome `needs-decision` and is never sent
-    back.
+    back. `template` is the repository's pull-request template text, or None
+    when the skill found none: with one, the body must keep its headings and
+    order and carry no unfilled placeholder; without one, a short body passes
+    and `pr_template` is False. `language` is `language.pr`: a body in another
+    detectable language is a gap.
     """
     task = task if isinstance(task, dict) else {}
     status = str(task.get('status') or '')
     detail = task.get('result_detail')
     detail = detail if isinstance(detail, dict) else {}
+    template_text = template if isinstance(template, str) else ''
     gaps = []
     branch_ok, branch_defect, title_fix = True, '', ''
     if pr is None:
         gaps.append('no pull request was opened')
     else:
-        if not str(pr.get('body') or '').strip():
+        body = str(pr.get('body') or '')
+        if not body.strip():
             gaps.append('the pull-request body is empty')
+        assignees = _assignees(pr)
+        if assignees:
+            gaps.append('the pull request carries assignees: {}'.format(
+                ', '.join(assignees)))
+        language_gap = _language_gap(body, language)
+        if language_gap:
+            gaps.append(language_gap)
+        if template_text.strip():
+            gaps.extend(_template_gaps(body, template_text))
         if expect_reviewer:
             reviewers = pr.get('reviewers')
             reviewers = ([str(login).lower() for login in reviewers]
@@ -460,6 +631,7 @@ def closeout(key, task, pr, expect_reviewer='', expected_branch=''):
         'branch_defect': branch_defect,
         'title_fix': title_fix,
         'gate_failed': detail.get('error') == 'final_tools_gate_not_satisfied',
+        'pr_template': bool(template_text.strip()),
         'send_back': pr is not None and bool(gaps) and not branch_defect,
     }
 
@@ -486,6 +658,9 @@ def plan(config, keys, issues, transitions, day, repo='', language='en', gate=No
     reviewer = str(delegate.get('reviewerLogin') or '')
     prefix_config = delegate.get('branchPrefix')
     prefix_config = 'auto' if prefix_config is None else str(prefix_config)
+    ac_field = str(delegate.get('acField') or '')
+    rules = delegate.get('promptRules')
+    rules = rules if isinstance(rules, list) else []
     base_ref = str(config.get('baseRef') or '')
     max_batch = delegate.get('maxBatch')
     rows = []
@@ -496,7 +671,7 @@ def plan(config, keys, issues, transitions, day, repo='', language='en', gate=No
         if outcome == 'invalid':
             rows.append(batch_row(key, 'invalid', reason='the tracker returned no such issue'))
             continue
-        facts = issue_facts(issue)
+        facts = issue_facts(issue, ac_field)
         if outcome == 'needs-decision':
             rows.append(batch_row(key, 'needs-decision', current=facts['current'],
                                   reason='the issue is in a done category: reopen it first'))
@@ -535,8 +710,11 @@ def plan(config, keys, issues, transitions, day, repo='', language='en', gate=No
             continue
         prefix = branch_prefix(facts, prefix_config)
         branch, title = branch_and_title(key, facts, prefix)
-        values = prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
-                               branch_rule=branch_rule(prefix))
+        values = prompt_values(
+            facts, key, repo, base_ref, branch, title, reviewer, language,
+            branch_rule=branch_rule(prefix),
+            acceptance=_acceptance_block(acceptance_criteria(facts, ac_field)),
+            rules=rules)
         rows.append(batch_row(key, 'ready', current=facts['current'], branch=branch,
                               title=title, start=moves['start'], handoff=moves['handoff']))
         spawn_calls.append({

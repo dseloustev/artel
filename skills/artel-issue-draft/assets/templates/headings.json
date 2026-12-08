@@ -1,0 +1,41 @@
+{
+  "_note": "Heading and table-label map for the shipped issue-draft templates. The skill's §6 looks up each literal that the chosen template carries and renders the entry for language.pr. A language with no entry keeps the template's literal, and the report says so. `ru` mirrors the team assets of ai-plugins plugins/flutter (flutter-jira-formatting, v0.3.0); every other language, `en` included, keeps the generic literal unless it is listed here.",
+  "bug": {
+    "headings": {
+      "Environment:": {"en": "Environment:", "ru": "Окружение:"},
+      "Steps to reproduce:": {"en": "Steps to reproduce:", "ru": "Шаги воспроизведения:"},
+      "Expected result:": {"en": "Expected result:", "ru": "Ожидаемый результат:"},
+      "Actual result:": {"en": "Actual result:", "ru": "Фактический результат:"},
+      "Technical details:": {"en": "Technical details:", "ru": "Технические детали:"}
+    },
+    "labels": {}
+  },
+  "task": {
+    "headings": {
+      "Task description:": {"en": "Task description:", "ru": "Описание задачи:"},
+      "Technical details:": {"en": "Technical details:", "ru": "Технические детали:"},
+      "AC:": {"en": "AC:", "ru": "AC:"},
+      "Additional:": {"en": "Additional:", "ru": "Дополнительно:"}
+    },
+    "labels": {
+      "Platform": {"en": "Platform", "ru": "Платформа"},
+      "URLs": {"en": "URLs", "ru": "URLs"},
+      "Figma": {"en": "Figma", "ru": "Figma"},
+      "Notion": {"en": "Notion", "ru": "Notion"}
+    }
+  },
+  "epic": {
+    "headings": {
+      "Acceptance Criteria:": {"en": "Acceptance Criteria:", "ru": "Acceptance Criteria (Критерии приёмки):"},
+      "Additional:": {"en": "Additional:", "ru": "Дополнительно:"}
+    },
+    "labels": {
+      "As [user role]": {"en": "As [user role]", "ru": "Как [роль пользователя]"},
+      "I want [what they want to do]": {"en": "I want [what they want to do]", "ru": "Я хочу [что он хочет сделать]"},
+      "So that [what value it brings]": {"en": "So that [what value it brings]", "ru": "Чтобы [какую ценность это приносит]"},
+      "Platform": {"en": "Platform", "ru": "Платформа"},
+      "Notion": {"en": "Notion", "ru": "Notion"},
+      "Figma": {"en": "Figma", "ru": "Figma"}
+    }
+  }
+}

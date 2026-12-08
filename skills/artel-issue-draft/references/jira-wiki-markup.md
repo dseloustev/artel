@@ -9,6 +9,16 @@ rule applies to the whole description block; the summary line is plain text.
   trailing colon. Never Markdown `##`.
 - **Separator** — `----`, four hyphens on a line of their own: Jira's horizontal rule. Three
   hyphens render as an em dash, not a rule.
+
+  **Team deviation, recorded.** The team asset this skill mirrors (`ai-plugins`
+  `plugins/flutter`, `flutter-jira-formatting` v0.3.0) writes its separator as `---` and calls
+  it a rule. Jira's own wiki renderer contract says otherwise: its *Text breaks* table maps
+  `----` to "horizontal ruler" and `---` to "em dash" (`WikiRendererHelpAction.jspa?section=all`
+  on any Jira instance; the same table appears in Atlassian's *Using Wiki Markup* page). The
+  rendered separator therefore stays `----`, and every shipped template and example says so.
+  A live preview needs a scratch issue on the destination instance; until one is made and
+  recorded here, the renderer contract is the evidence. If a preview shows `---` rendering as a
+  rule, change the templates, the examples and `headings.json` together and update this note.
 - **Paragraph** — plain text; one blank line between paragraphs and before every heading.
 - **Bullet list** — `- item`, nested `-- item`. The ASCII hyphen-minus: never `*` bullets,
   never a typographic dash (`–`, `—`).

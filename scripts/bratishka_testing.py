@@ -407,6 +407,64 @@ def new_run_id():
     return 'artel-{}'.format(uuid.uuid4())
 
 
+def build_fallback(tasks, config, day, base_ref, base_sha, repo='', title='', branch=''):
+    """The mechanical merge-and-push task the `no_git` path delegates to.
+
+    Only the part an executor without `git` cannot do: create the planned branch
+    from the plan's base sha, merge each confirmed head as-is with one merge
+    commit, and push once. Every prohibition is stated verbatim, because the
+    spawned session sees nothing but this prompt. `idempotency_key` is stable for
+    the day, so a retry of the same run reuses its task instead of starting a
+    second one.
+    """
+    config = _config(config)
+    tasks = [task for task in tasks or [] if isinstance(task, dict)]
+    repo = repo or config.get('repo') or ''
+    branch = branch or bratishka_config.render(_template(config, 'branchTemplate'), day)
+    title = title or bratishka_config.render(_template(config, 'titleTemplate'), day)
+    base_sha = base_sha or 'the current tip of `origin/{}`'.format(base_ref)
+    repo_line = ('Repository: `{}`'.format(repo) if repo
+                 else "Repository: this checkout's origin")
+    heads = '\n'.join(
+        '- `{}` at `{}` (PR #{})'.format(task.get('head') or '', task.get('head_sha') or '',
+                                          task.get('number'))
+        for task in tasks) or '- No source PRs are selected.'
+    prompt = '\n'.join([
+        '# Daily testing branch — {}'.format(day.isoformat()), '',
+        repo_line,
+        'Create the branch `{}` from `{}` and push it once.'.format(branch, base_sha), '',
+        'Merge these head branches, in this order, with `git merge --no-ff` and the default '
+        'merge commit messages (add no message of your own):', '', heads, '',
+        'Steps:', '',
+        '1. `git fetch origin`.',
+        '2. Create `{}` from `{}`.'.format(branch, base_sha),
+        '3. Merge each head above as-is, in the order shown, with `git merge --no-ff`.',
+        '4. Push once: `git push -u origin {}`.'.format(branch),
+        "5. Run the repository's verification commands and report their results.",
+        '6. Report the pushed branch head SHA and the merge log, then stop.', '',
+        'Constraints — these are absolute:', '',
+        '- Do not create a pull request; the skill opens it after verifying your branch.',
+        '- Do not push to the base branch or to any source branch.',
+        '- Do not resolve a conflict: stop and report the conflicting files.',
+        '- Do not create any commit other than the merge commits for these heads — no '
+        'formatting, lint, comment or version fix, and no empty commit.',
+        '- Do not rebase, squash or force-push.',
+        '- On branch protection, stop and report it; do not fall back to another branch.',
+        '',
+        'Title the testing pull request, when the skill opens it: `{}`'.format(title),
+        'Run id: artel-{}'.format(uuid.uuid4()),
+    ])
+    return {
+        'prompt': prompt,
+        'idempotency_key': 'testing-pr:{}'.format(day.isoformat()),
+        'preset': 'coder',
+        'task_kind': 'agent',
+        'repo_url': ('https://github.com/{}.git'.format(repo) if repo else ''),
+        'base_ref': base_ref,
+        'branch': branch,
+    }
+
+
 def _team_members(gh, org, slug):
     """A team's member logins, or None when the slug is unset or unreadable."""
     if not slug:
@@ -428,6 +486,12 @@ def _numbers(values):
     return numbers
 
 
+def _excluded(pr, reason):
+    """One dropped PR and the reason that dropped it, for the plan's report."""
+    return {'number': pr.get('number'), 'url': pr.get('url') or '',
+            'title': pr.get('title') or '', 'reason': reason}
+
+
 def plan(config, gh, include=None, exclude=None, day=None):
     """Select the source PRs and compose today's testing-PR plan.
 
@@ -446,17 +510,36 @@ def plan(config, gh, include=None, exclude=None, day=None):
     org = repo.split('/')[0]
 
     open_prs = gh.open_prs(repo, config.get('botLogin') or '')
-    eligible = [pr for pr in open_prs
-                if not pr.get('draft')
-                and not bratishka_rules.is_testing_pr(pr, config)
-                and not bratishka_rules.is_excluded(pr, config)]
-    reviews = {pr.get('number'): gh.reviews(repo, pr.get('number'))
-               for pr in eligible}
     teams = _config(config.get('teams'))
     members = {'codeReview': _team_members(gh, org, teams.get('codeReview')),
                'qa': _team_members(gh, org, teams.get('qa'))}
+    excluded = []
+    eligible = []
+    for pr in open_prs:
+        if pr.get('draft'):
+            excluded.append(_excluded(pr, 'draft'))
+        elif bratishka_rules.is_testing_pr(pr, config):
+            excluded.append(_excluded(pr, 'testing PR'))
+        elif bratishka_rules.is_excluded(pr, config):
+            excluded.append(_excluded(pr, 'title matched excludeTitlePatterns'))
+        else:
+            eligible.append(pr)
+    reviews = {pr.get('number'): gh.reviews(repo, pr.get('number'))
+               for pr in eligible}
 
     candidates = bratishka_rules.testing_candidates(eligible, reviews, members, config)
+    selected_numbers = {item.get('number') for item in candidates}
+    for pr in eligible:
+        if pr.get('number') in selected_numbers:
+            continue
+        item = bratishka_rules.classify(pr, reviews.get(pr.get('number')), members, config)
+        if item['qa_approved']:
+            excluded.append(_excluded(pr, 'QA already approved'))
+        elif item['code_unknown']:
+            excluded.append(_excluded(pr, 'review state unreadable (teams.codeReview)'))
+        else:
+            excluded.append(_excluded(pr, 'no human code approval'))
+    excluded.sort(key=lambda item: (item.get('number') is None, item.get('number')))
     by_number = {pr.get('number'): pr for pr in eligible}
     keep = _numbers(include)
     drop = _numbers(exclude)
@@ -470,14 +553,22 @@ def plan(config, gh, include=None, exclude=None, day=None):
         pr = by_number.get(number) or {}
         record = dict(item)
         record['head'] = pr.get('head') or ''
+        record['head_sha'] = pr.get('head_sha') or ''
         record['body'] = pr.get('body') or ''
+        record['notes'] = parse_notes(pr.get('body')) or MISSING_NOTES
+        record['platforms'] = parse_platforms(pr.get('body'))
         tasks.append(record)
     tasks.sort(key=lambda item: (item.get('number') is None, item.get('number')))
 
+    qa_configured = bool(teams.get('qa'))
+    qa_team_unreadable = (qa_configured and members.get('qa') is None
+                          and not (config.get('qaLogins') or []))
     run_id = new_run_id()
     return {
         'repo': repo,
         'tasks': tasks,
+        'excluded': excluded,
+        'qa_team_unreadable': qa_team_unreadable,
         'base_ref': base_ref,
         'base_sha': gh.base_sha(repo, base_ref) or '',
         'title': bratishka_config.render(_template(config, 'titleTemplate'), day),

@@ -48,6 +48,9 @@ DEFAULTS = {
         'reviewerLogin': '',
         'branchPrefix': 'auto',
         'maxBatch': 5,
+        'acField': '',
+        'promptRules': [],
+        'fallbackAgentComment': False,
     },
     'return': {
         'status': '',
@@ -166,8 +169,12 @@ def _validate(block):
                 block['testingPr']['deleteBranchOnCancel'])
     _string(block['testingPr']['bodyFile'], 'bratishka.testingPr.bodyFile')
 
-    for key in ('startStatus', 'handoffStatus', 'reviewerLogin', 'branchPrefix'):
+    for key in ('startStatus', 'handoffStatus', 'reviewerLogin', 'branchPrefix', 'acField'):
         _string(block['delegate'][key], 'bratishka.delegate.' + key)
+    _string_list(block['delegate']['promptRules'], 'bratishka.delegate.promptRules')
+    if not isinstance(block['delegate']['fallbackAgentComment'], bool):
+        _refuse('bratishka.delegate.fallbackAgentComment', 'a boolean',
+                block['delegate']['fallbackAgentComment'])
     max_batch = block['delegate']['maxBatch']
     if isinstance(max_batch, bool) or not isinstance(max_batch, int) or max_batch < 1:
         _refuse('bratishka.delegate.maxBatch', 'a positive integer', max_batch)

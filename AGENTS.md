@@ -7,7 +7,7 @@ ticket in, a reviewed pull request out, one human approval pause in between.
 
 ## Where things live
 
-`skills/` (workflow skills) · `agents/` (the crew of 14 — [docs/agents.md](docs/agents.md)) ·
+`skills/` (workflow skills) · `agents/` (the crew of 15 — [docs/agents.md](docs/agents.md)) ·
 `hooks/` (quality gates — [hooks/README.md](hooks/README.md)) · `scripts/` (gate engines, spec
 store, task grammar and queue, worktrees, parallel) · `opencode/plugin/` (`artel.ts` bridge,
 `parallel.ts` worker) · `tests/` · `docs/` · `.opencode/skills/` (dev-only) · `VERSION`.

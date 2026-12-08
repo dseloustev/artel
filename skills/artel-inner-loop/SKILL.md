@@ -96,6 +96,10 @@ carries `scoped` and `files`; `data.missing` lists paths that no longer exist.
   the same rule seen from the gate. A red `fast` stage is an analyzer or formatter finding: the
   finding is the diagnosis, so fix it per finding. The budget is unchanged: four iterations are
   one first run and three fixes.
+- **Public API documentation is its own stage.** When `PATHS` adds or changes public Dart API and
+  `docs.dartdoc.enabled` is `true`, the caller invokes `/artel-dartdoc` (its contract is
+  `${ARTEL_ROOT}/docs/dartdoc.md`); this loop never writes documentation comments, and a
+  documentation check the stage reports blocked is not this loop's green.
 - **Never weaken a failing test.** Changing, skipping or deleting a failing test to turn the gate
   green is a Major deviation, unless the task's own acceptance criteria change the behaviour
   that test pins (`${ARTEL_ROOT}/docs/debugging.md` §6).

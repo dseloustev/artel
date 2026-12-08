@@ -1,7 +1,10 @@
 <!-- issue-draft bug template. The template is the description's skeleton. Each block's
      rule is the HTML comment directly before its slot: the first word is required, keep or
      optional, the rest says what fills it. Comments never appear in the output. Headings
-     render in language.pr, markup in the tracker.adapter dialect. -->
+     render through headings.json for language.pr, markup in the tracker.adapter dialect.
+     The team asset (ai-plugins plugins/flutter, flutter-jira-formatting v0.3.0) writes its
+     separator as `---`; Jira wiki renders a rule only from `----` (`---` is an em dash), so
+     the rendered rule stays `----` and this deviation is recorded in the markup reference. -->
 
 <!-- required, no heading. One or two sentences stating the defect: what is broken and
      where. Plain text above the separator, never a heading. -->
@@ -26,11 +29,11 @@ $EXPECTED
      (screenshots) kept as the source has them. -->
 $ACTUAL
 
+<!-- optional. The technical-details section is last and appears only when the source, the
+     retrieved facts or the author's answers give technical content: suspected cause (always
+     marked unconfirmed), logs, affected code, links as "<what it is>: <url>", one per line.
+     Retrieved facts in the team's citation style (the skill's §6). -->
 ## Technical details:
-<!-- optional. Only when the source, the retrieved facts or the author's answers give
-     technical content: suspected cause (always marked unconfirmed), logs, affected code, links
-     as "<what it is>: <url>", one per line. Retrieved facts in the team's citation style (the
-     skill's §6). -->
 $TECHNICAL
 
 <!-- optional. "Source: <repo-relative path>" only when the input was a file. -->

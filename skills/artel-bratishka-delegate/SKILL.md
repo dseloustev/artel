@@ -6,9 +6,19 @@ argument-hint: "<KEY> [<KEY> ...] [start=<status>] [handoff=<status>] [--yes] [-
 
 # Delegate tickets to the bot
 
+Adapted from ai-plugins plugins/flutter (wallet-bratishka-delegate-tasks, v0.3.0).
+
 One ticket per task, branch and pull request, so history belongs to a single ticket and the batch
 takes as long as its slowest issue — not the sum of them
 (`${ARTEL_ROOT}/docs/bratishka-duty.md`, `## Delegating a ticket`).
+
+## When to use
+
+A request naming one or more ticket keys to be implemented by the bot, or a follow-up on a
+pull request the bot already opened. This skill deliberately does **not** group: there is no
+`grouping: single` mode, because one task, one branch and one pull request per ticket is the
+invariant the history depends on. Several keys are several independent tasks, however they were
+asked for.
 
 The engine has **no tracker client**: this skill gathers the facts and the engine decides. Status
 moves come from `${ARTEL_ROOT}/docs/tracker-status.md` and are never hardcoded.
@@ -74,7 +84,9 @@ python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-plan --keys <KEY>[,<KEY>] \
 
 `data.table` is one row per requested key — key, outcome, branch, the two moves, the reason.
 `data.spawn_calls` is one entry per `ready` key, already carrying the prompt and the idempotency
-key. `data.needs_confirmation` is true when the batch is larger than `delegate.maxBatch`.
+key; the prompt includes the issue's acceptance criteria (from `delegate.acField`, else the
+description's `## AC` section, else none) and every `delegate.promptRules` bullet — do not edit the
+prompt. `data.needs_confirmation` is true when the batch is larger than `delegate.maxBatch`.
 
 - **`ready`** — the key will be delegated; nothing to decide.
 - **`blocked`** — an open pull request already carries the key (`data.rows[].prs`). Do not spawn;
@@ -118,7 +130,18 @@ the id you already hold is the only `retry`, and recording first would make ever
 look like one. `needs-decision` means the spawn was deduplicated into a task this run never
 recorded for the key: show both ids, mark the key `needs-decision` and do not poll or move it. A
 failed spawn marks that key `spawn-failed` and leaves the ticket in its start status — the rest of
-the batch continues.
+the batch continues. **Residual risk:** the key is scoped per API client, so it protects a retry
+from this client and does not guarantee a stop when another client already runs a task for the
+key — that is what the attribution gap reports.
+
+**Fallback when the task surface is missing.** Only when
+`bratishka.delegate.fallbackAgentComment` is `true` **and** an open pull request for the key already
+exists: post that key's prompt from `data.spawn_calls[]`, prefixed by a line-anchored lowercase
+`/agent`, as one PR comment
+(`gh pr comment <n> --repo <repo> --body-file <file>`) and poll that PR's comments for the bot's
+summary comment as the completion signal. This path cannot create a pull request and cannot move
+the ticket — the report says the status was left untouched. With the flag off, or with no existing
+pull request, stop as today: the task surface is required.
 
 ## 5. Close out as tasks land
 
@@ -129,35 +152,51 @@ task still running. A round costs one wait, however many tasks are in flight; a
 For each task that reaches a terminal state, independently of the others:
 
 1. **Find its pull request** — `gh pr list --repo <repo> --state open --json
-   number,title,url,headRefName,author,body --limit 100`, matching a head branch or title that
-   carries the key. The bot commits as `bratishka.botLogin`.
+   number,title,url,headRefName,author,body,assignees --limit 100`, matching a head branch or
+   title that carries the key. The bot commits as `bratishka.botLogin`.
+1a. **Read the repository's pull-request template** — `.github/PULL_REQUEST_TEMPLATE.md`, its
+   directory variant, or the root file in the local checkout; when the repository is not in the
+   workspace, `gh api repos/<repo>/contents/.github/PULL_REQUEST_TEMPLATE.md --jq .content | base64
+   -d`. Write it to `.artel/run/bratishka/<date>/delegate/<KEY>.template.md`; when the repository
+   has none, write no file and pass no `--template`, and the close-out answers
+   `pr_template: false`.
 2. **Request the reviewer only when one is configured** — with
    `bratishka.delegate.reviewerLogin` set: `gh pr edit <n> --repo <repo> --add-reviewer <login>`,
    then re-read `gh pr view <n> --repo <repo> --json reviewRequests` and confirm the login is
    listed; a failed request is a gap to report, never a silent success. Without it, request nobody
    and state that in the report.
 3. **Write the facts** — `task.json` with the `get_task`/`get_task_result` answer, and `pr.json`
-   with the normalized PR **including `head`, `title` and `reviewers`** (the logins from
-   `gh pr view <n> --repo <repo> --json reviewRequests`) — and run:
+   with the normalized PR **including `head`, `title`, `body`, `assignees` and `reviewers`** (the
+   logins from `gh pr view <n> --repo <repo> --json reviewRequests`) — and run:
 
    ```bash
    python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-closeout --key <KEY> \
      --task .artel/run/bratishka/<date>/delegate/<KEY>.task.json \
      --pr .artel/run/bratishka/<date>/delegate/<KEY>.pr.json \
-     --branch <the row's planned branch> [--reviewer <the configured login>] --json
+     --branch <the row's planned branch> [--reviewer <the configured login>] \
+     [--template .artel/run/bratishka/<date>/delegate/<KEY>.template.md] \
+     [--language <language.pr>] --json
    ```
 
    `data.gaps` is what the bot got wrong, `data.send_back` whether to send it back,
-   `data.gate_failed` says a failed task still delivered its pull request, and
-   `data.branch_ok` / `data.branch_defect` say whether the head follows the scheme.
+   `data.gate_failed` says a failed task still delivered its pull request,
+   `data.branch_ok` / `data.branch_defect` say whether the head follows the scheme, and
+   `data.pr_template` says whether the repository has a template to check the body against. The
+   body gaps: an unfilled `<!-- … -->` placeholder, a template heading missing or out of order, the
+   body in a language other than `language.pr`, or any `assignees` entry.
 4. **Stop on a branch defect** — `branch_defect` non-empty means the head is outside
    `<prefix>/<KEY>-<slug>[-v<N>]`, carries another slug, or could not be read. Mark the key
    `needs-decision`, leave the ticket in its start status, show the branch and the PR, and ask.
    Never send it back (`send_back` is already false), never rename the branch, never close the PR.
-   A `-vN` attempt number is valid and is not a defect.
+   A `-vN` attempt number is valid and is not a defect. An 8-hex tail is the service's
+   `task_marker`, a coder branch may carry it, and a continuation cannot rename the branch — so
+   the outcome is `needs-decision`, never a resend, a trim or a close; after a human closes the
+   pull request a later run takes the next `-vN`.
 5. **Send it back** on `send_back: true` with `continue_task(task_id, prompt)` — it forks the
    finished task with its history and branch, so the same pull request updates. The prompt names
-   the gap verbatim and nothing else.
+   each gap verbatim and nothing else. After it lands, re-read the PR and re-run
+   `delegate-closeout` with the same arguments: a gap that closed is reported as closed, and one
+   that did not stays a gap. Report the gap even when it gets fixed.
 6. **Fix the title** when `title_fix` is not empty:
    `gh pr edit <n> --repo <repo> --title "<title_fix>"`, then re-read it. The title is mechanical;
    the branch is not.
@@ -191,6 +230,13 @@ a human (review, QA). Close with `data.counts` as one line.
 - NEVER report a status change or a pull request the run did not observe, and never present a
   failed completion gate with an existing pull request as a failed delegation.
 - NEVER stop the batch for one bad key: mark it, continue, and report it.
+- NEVER invent acceptance criteria or edit the engine's prompt: an issue without AC gets no AC
+  block, and `delegate.promptRules` bullets travel verbatim.
+- NEVER accept a body that leaves a template placeholder, misses a template heading, is in the
+  wrong language, or a PR that carries an assignee: each is a named gap to send back.
+- NEVER move a ticket or report it as moved on the `/agent` fallback: that path cannot touch the
+  tracker, and the report says the status was left untouched.
+- NEVER group several keys into one task, branch or pull request: one ticket, one PR.
 
 ## Common mistakes
 
@@ -222,7 +268,7 @@ a human (review, QA). Close with `data.counts` as one line.
 | `<prefix>jira_add_comment` | Record the pull request on the ticket |
 | `delegate-plan` | Outcomes, moves, prompts and spawn arguments from the gathered facts; `--gate` refuses a key an open PR or a recorded task already owns |
 | `delegate-spawn` | One `spawn_task` answer judged against the task this run recorded (`new` / `retry` / `needs-decision`) |
-| `delegate-closeout` | One finished task's outcome, gaps, send-back flag, and the branch/title check (`--branch`, `--reviewer`) |
+| `delegate-closeout` | One finished task's outcome, gaps, send-back flag, the branch/title check and the body/template/assignee check (`--branch`, `--reviewer`, `--template`, `--language`) |
 | `spawn_task` | Start one coder task per issue, never with `head_ref` |
 | `get_task` / `get_task_result` | Poll a round, then read the authoritative outcome |
 | `continue_task` | Send a finished task back with the gaps |

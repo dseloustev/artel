@@ -316,6 +316,149 @@ class TestBranchScheme(unittest.TestCase):
         self.assertEqual(found['gaps'], [])
 
 
+class TestAcceptanceCriteria(unittest.TestCase):
+    """The prompt carries the issue's AC when it has any, and never invents any."""
+
+    def plan(self, description, ac_field='', **delegate_values):
+        payload = issue()
+        payload['fields']['description'] = description
+        if ac_field:
+            payload['fields'][ac_field] = 'Only the field criterion.'
+        return delegate.plan(config(**delegate_values), ['PROJ-1'], {'PROJ-1': payload},
+                             {'PROJ-1': TRANSITIONS}, date(2026, 11, 16))
+
+    def prompt(self, description, **values):
+        return self.plan(description, **values)['spawn_calls'][0]['prompt']
+
+    def test_an_ac_section_becomes_bullets(self):
+        prompt = self.prompt('Do it.\n\n## AC\n- first\n- second\n')
+        self.assertIn('Acceptance criteria\n- first\n- second', prompt)
+
+    def test_acceptance_criteria_heading_is_read_too(self):
+        prompt = self.prompt('Do it.\n\n## Acceptance criteria\n* only one\n')
+        self.assertIn('Acceptance criteria\n- only one', prompt)
+
+    def test_no_ac_section_omits_the_block_entirely(self):
+        self.assertNotIn('Acceptance criteria', self.prompt('Do it.'))
+
+    def test_an_unnamed_section_is_not_read_as_ac(self):
+        self.assertNotIn('Acceptance criteria', self.prompt('Do it.\n\n## Notes\n- no\n'))
+
+    def test_the_configured_field_wins(self):
+        prompt = self.prompt('Do it.\n\n## AC\n- from the description\n',
+                             ac_field='customfield_10000', acField='customfield_10000')
+        self.assertIn('Acceptance criteria\n- Only the field criterion.', prompt)
+
+    def test_rules_are_appended_verbatim_as_bullets(self):
+        prompt = self.prompt('Do it.', promptRules=['Edit only `lib/x.arb`.',
+                                                    'Run the localization generator.'])
+        self.assertIn('- Edit only `lib/x.arb`.', prompt)
+        self.assertIn('- Run the localization generator.', prompt)
+
+    def test_no_rules_adds_no_lines(self):
+        self.assertNotIn('localization generator', self.prompt('Do it.'))
+
+
+class TestParseBranchMatrix(unittest.TestCase):
+    """The scheme is proven, not asserted: every acceptance and rejection case."""
+
+    ACCEPT = {
+        'feature/AW-1-add-swap-fee': ('feature', 'AW-1', 'add-swap-fee', None),
+        'bugfix/AW-12-null-fee-label': ('bugfix', 'AW-12', 'null-fee-label', None),
+        'feature/AW-1-add-button-v2': ('feature', 'AW-1', 'add-button', 2),
+        'feature/AW-1-add-button-v10': ('feature', 'AW-1', 'add-button', 10),
+        'AW-1-two-words': ('', 'AW-1', 'two-words', None),
+    }
+    REJECT = (
+        'feature/AW-1-add-button-v1',      # first attempt carries no number
+        'feature/AW-1-add-button-v01',     # no leading zero
+        'feature/AW-1-Add-Fee',            # uppercase slug
+        'feature/AW-1-add--fee',           # double hyphen
+        'feature/AW-1--add-fee',           # hyphen at the start of the slug
+        'feature/AW-1-add-fee-',           # hyphen at the end of the slug
+        'feature/AW-1-one',                # fewer than two slug words
+        'feature/AW-1-a-b-c-d-e-f',        # more than five slug words
+        'feature/AW-1-add-swap-fee-09218917',  # the 8-hex task marker
+        'feature/aw-1-add-swap-fee',       # the key is uppercase in the scheme
+        'fix/AW-1-add-swap-fee',           # a prefix outside feature/bugfix
+        'feature/AW-1-add-swap-fee/',      # trailing slash
+        'AW-1',                            # no slug at all
+        '',
+    )
+
+    def test_every_accepted_shape_parses(self):
+        for branch, expected in self.ACCEPT.items():
+            with self.subTest(branch):
+                found = delegate.parse_branch(branch)
+                self.assertIsNotNone(found)
+                self.assertEqual(
+                    (found['prefix'], found['key'], found['slug'], found['attempt']),
+                    expected)
+
+    def test_every_rejected_shape_is_refused(self):
+        for branch in self.REJECT:
+            with self.subTest(branch):
+                self.assertIsNone(delegate.parse_branch(branch))
+
+
+class TestCloseoutBodyContract(unittest.TestCase):
+    """The body follows the repository template, its language and the empty assignees."""
+
+    TEMPLATE = '## Summary\n<!-- what changed -->\n\n## Testing\n<!-- how it was tested -->\n'
+
+    def closeout(self, body, template=None, language='en', **pr_values):
+        pr = {'body': body, 'head': 'feature/PROJ-1-add-csv-export',
+              'title': 'PROJ-1 add csv export'}
+        pr.update(pr_values)
+        return delegate.closeout('PROJ-1', {'status': 'completed'}, pr,
+                                 expected_branch='feature/PROJ-1-add-csv-export',
+                                 template=template, language=language)
+
+    def test_a_body_that_follows_the_template_has_no_gap(self):
+        body = '## Summary\nAdded CSV export.\n\n## Testing\nRan the tests.\n'
+        self.assertEqual(self.closeout(body, self.TEMPLATE)['gaps'], [])
+
+    def test_a_body_missing_a_template_heading_is_a_gap(self):
+        body = '## Summary\nAdded CSV export.\n'
+        found = self.closeout(body, self.TEMPLATE)
+        self.assertTrue(found['send_back'])
+        self.assertTrue(any('does not follow the repository template' in gap
+                            for gap in found['gaps']))
+
+    def test_out_of_order_template_headings_are_a_gap(self):
+        body = '## Testing\nRan the tests.\n\n## Summary\nAdded CSV export.\n'
+        self.assertTrue(any('does not follow the repository template' in gap
+                            for gap in self.closeout(body, self.TEMPLATE)['gaps']))
+
+    def test_an_unfilled_placeholder_is_a_gap(self):
+        body = '## Summary\n<!-- what changed -->\n\n## Testing\nRan the tests.\n'
+        self.assertTrue(any('unfilled <!-- --> placeholder' in gap
+                            for gap in self.closeout(body, self.TEMPLATE)['gaps']))
+
+    def test_without_a_template_the_flag_is_false_and_a_short_body_passes(self):
+        found = self.closeout('Added CSV export. Verified locally.')
+        self.assertFalse(found['pr_template'])
+        self.assertEqual(found['gaps'], [])
+
+    def test_a_body_in_another_language_is_a_gap(self):
+        found = self.closeout('Тест пройден.', language='en')
+        self.assertTrue(any('not written in en' in gap for gap in found['gaps']))
+
+    def test_a_russian_host_requires_a_russian_body(self):
+        found = self.closeout('Added CSV export. Verified locally.', language='ru')
+        self.assertTrue(any('not written in ru' in gap for gap in found['gaps']))
+
+    def test_an_assignee_is_a_gap(self):
+        found = self.closeout('Added CSV export.', assignees=['octocat'])
+        self.assertTrue(any('carries assignees: octocat' in gap for gap in found['gaps']))
+
+    def test_an_empty_assignee_list_is_not_a_gap(self):
+        self.assertEqual(self.closeout('Added CSV export.', assignees=[])['gaps'], [])
+
+    def test_an_unrecognised_language_is_not_guessed(self):
+        self.assertEqual(self.closeout('Тест пройден.', language='de')['gaps'], [])
+
+
 class TestNoDefaultReviewer(unittest.TestCase):
     def prompt(self, **delegate_values):
         data = delegate.plan(config(**delegate_values), ['PROJ-1'], {'PROJ-1': issue()},

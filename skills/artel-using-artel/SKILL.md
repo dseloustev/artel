@@ -69,8 +69,8 @@ it). `<ticket>-<N>` is a phase-scoped run.
 | a bug, test failure or unexpected behaviour traced to its cause and fixed | `/artel-debugging [symptom]` |
 
 **App automation is the host project's.** Artel ships no launcher or UI driver: use the host's own
-automation skill and commands (its skill directories, `AGENTS.md`, project commands) and follow
-its evidence contract. Never substitute a generic command — the host's skill is the authority.
+automation skill, commands and evidence contract. Never substitute a generic command — the host's
+skill is the authority.
 
 **Utilities**
 
@@ -86,6 +86,7 @@ its evidence contract. Never substitute a generic command — the host's skill i
 | a text or pasted ticket turned into a Jira-ready issue | `/artel-issue-draft` |
 | the working context saved / restored | `/artel-save-context` · `/artel-restore-context [ticket]` |
 | `AGENTS.md` files, or a skill added, changed or removed | `/artel-agents-md-generator` · `/artel-skill-author <skill-name>` |
+| public Dart API documented, audited or migrated | `/artel-dartdoc [paths]` |
 | a GitHub pull request walked one file at a time, with `reviewed` per file | `/artel-collaborative-review <pr-url-or-number>` |
 | the bratishka duty: the board, a task, a hand-back | `/artel-bratishka-status` · `/artel-bratishka-cancel-testing-pr` · `/artel-bratishka-testing-pr` · `/artel-bratishka-request-fix` · `/artel-bratishka-merge-approved` · `/artel-bratishka-delegate <KEY>…` · `/artel-bratishka-return-to-human <pr>` |
 

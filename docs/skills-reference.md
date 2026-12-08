@@ -473,6 +473,29 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   phase before its checkpoint commit, when the ticket has a PRD; a run with no PRD journals
   `DOCS_UPDATED: skipped (no PRD)`, and the skill stays available à la carte.
 
+### dartdoc
+
+- **Purpose:** Document public Dart and Flutter API — establish each declaration's contract from
+  code, interfaces, tests and callers, write it as Dartdoc comments, and validate the result with
+  the host's analyzer and documentation commands; `audit` reports gaps without editing anything.
+- **Invocation:** `/artel-dartdoc [paths] [--mode new|audit|migrate] [--audit-only]`
+- **Reads:** `docs.dartdoc.enabled`, `docs.dartdoc.paths`, `docs.dartdoc.analyzeCommand`,
+  `docs.dartdoc.docCommand`, `docs.dartdoc.requireOnPublicDeclarations`, `verify.fast`,
+  `language.pr` (config.md); the requested paths and the declarations they carry, their
+  interfaces, tests and callers.
+- **Writes:** (via `artel-dartdoc-writer`) documentation comments only — `///` blocks and library
+  directives — never a signature, a behaviour, an export or a lint configuration. `audit` writes
+  no file.
+- **Pauses:** once, only when several symbols share one evidence question: a single batched round.
+  A non-interactive run skips it and reports the questions as unresolved.
+- **Notes:** thin orchestrator over `artel-dartdoc-writer` (site `agents.dartdoc`, then
+  `planner.default`). Three modes: `new`, `audit`, `migrate`; a getter and its setter are one
+  documentation unit; a missing comment is a coverage gap, never an `@nodoc` reason. Its own
+  contract — inventory, evidence, writing order, syntax, directives, validation and report — is
+  [dartdoc.md](dartdoc.md). `/artel-implementer` and `/artel-inner-loop` call it when a task adds
+  or changes public API; `docs-update` keeps owning ticket docs and is not widened to cover API
+  comments. Dart only: another language is another skill.
+
 ### pr-description
 
 - **Purpose:** Draft a comprehensive PR description for the ticket, styled to match recently
@@ -703,8 +726,8 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   `tracker.mcpToolPrefix`, `design.figma`, `knowledge.adapter`, `knowledge.project`,
   `ticket.pattern`, `ticket.projectKey` (config.md); the type's template — `.artel/templates/issue-draft-<type>.md`, else
   `.artel/templates/issue-draft.md`, when the host provides one, else the skill's
-  `assets/templates/<type>.template.md`; under `"jira-mcp"`, the skill's
-  `references/jira-wiki-markup.md`; context through the `artel-issue-scout` agent: kartoteka (consultation contract, budget 1 · ≤ 5 ·
+  `assets/templates/<type>.template.md` and `assets/templates/headings.json`; under `"jira-mcp"`,
+  the skill's `references/jira-wiki-markup.md`; context through the `artel-issue-scout` agent: kartoteka (consultation contract, budget 1 · ≤ 5 ·
   ≤ 10), the tracker (≤ 6 issues), Figma frame names (≤ 6 links) and the host code (≤ 20
   lookups); `--local` leaves only the code on.
 - **Writes:** a draft file (user-supplied path, or `issue-draft-<slug>.md` in the working
@@ -719,7 +742,10 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   names, else a defect in the source (bug), else task — an epic only when named. Templates
   mark each block `required`, `keep` (always rendered, left empty for the reader) or
   `optional`. Pasted tracker exports lose bot comments and stray mentions. Output language is
-  `language.pr`; the markup dialect follows `tracker.adapter` (Jira wiki under `"jira-mcp"`,
+  `language.pr`; headings and table labels render through `assets/templates/headings.json` for that
+  language (an unmapped language keeps the template's literal and the report says so), sections stay
+  in the template's order and the separator stays the Jira rule `----`; the team asset's `---` is the
+  recorded deviation. The markup dialect follows `tracker.adapter` (Jira wiki under `"jira-mcp"`,
   Markdown otherwise). Retrieval is delegated to `issue-scout`, which consumes knowledge-consultation.md with three
   declared deviations (an error ends that source, not the draft; nothing recorded under
   `<specs.dir>`; attributed paraphrase instead of verbatim quotes). At most 6 retrieved facts (3 code) enter the description, in the team's citation style; none in AC; the rest are reported under Also found, and a fact that the work is done, moved or contradicted leads the report as a heads-up. `⚠ NON-CURRENT` facts never close a gap. Draft only — never calls an issue-creation API;
@@ -1045,11 +1071,15 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 - **Pauses:** once, before the build (the plan and a `question`-tool Build it / Cancel; `--yes`
   skips it). `--dry-run` prints the plan and stops.
 - **Notes:** deterministic engine output (`scripts/bratishka.py testing-pr-plan`,
-  `testing-pr-local`, `testing-pr-verify`); no bot task is involved, because a coder agent's own
-  naming rule would rewrite the fixed title. Refuses when today's testing PR or branch already
-  exists. The title and branch are never changed to satisfy a check: a rejected metadata check is
-  reported, not repaired. Naming, the body and the verification bounds are in
-  [bratishka-duty.md](bratishka-duty.md).
+  `testing-pr-local`, `testing-pr-open`, `testing-pr-verify`); no bot task creates the PR, because
+  a coder agent's own naming rule would rewrite the fixed title. The plan names every considered
+  and dropped PR in `excluded` with its reason, and flags an unreadable QA team so the skill can
+  say "QA state unknown" per PR. Today's existing PR is adopted and verified, never rebuilt or
+  renamed. An executor without `git` gets `no_git` with a mechanical merge-and-push task in
+  `error.delegate`; after the reported SHA is verified against the remote, `testing-pr-open` opens
+  the PR. The title and branch are never changed to satisfy a check: a rejected metadata check is
+  reported, not repaired. The report carries one CI line per source PR, observed on that PR.
+  Naming, the body and the verification bounds are in [bratishka-duty.md](bratishka-duty.md).
 
 ### request-fix
 
@@ -1115,8 +1145,13 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   the batch pause only; `--dry-run` prints and stops.
 - **Notes:** the engine holds no tracker client, so the skill gathers the facts and
   `scripts/bratishka.py delegate-plan` decides the outcomes, the two status moves and each task's
-  prompt; `delegate-closeout` reads a finished task against its pull request. Resolution rules are
-  in [tracker-status.md](tracker-status.md), the batch contract and the send-back in
+  prompt — including the issue's acceptance criteria (`delegate.acField`, else its `## AC` section,
+  else none) and the host's `delegate.promptRules`. `delegate-closeout` reads a finished task
+  against its pull request, the repository's PR template (`--template`), `language.pr` and the
+  empty assignees; each failing check is a named send-back gap that is re-checked afterwards. The
+  `/agent`-on-an-existing-PR fallback is opt-in (`delegate.fallbackAgentComment`) and never moves
+  a ticket. Artel deliberately does not group keys: one ticket, one branch, one PR. Resolution
+  rules are in [tracker-status.md](tracker-status.md), the batch contract and the send-back in
   [bratishka-duty.md](bratishka-duty.md). One bad key never cancels the batch, and the idempotency
   key is per issue.
 

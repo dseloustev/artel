@@ -6,6 +6,8 @@ argument-hint: "[--dry-run] [--yes]"
 
 # Build today's testing PR
 
+Adapted from ai-plugins plugins/flutter (wallet-bratishka-daily-testing-pr, v0.3.0).
+
 The daily QA vehicle: one PR bundling the source PRs that have code review but not QA
 approval. It lives one day, and the next duty reviewer closes it
 (`${ARTEL_ROOT}/docs/bratishka-duty.md`, `## Testing PR`).
@@ -28,9 +30,11 @@ Prove each with one call; nothing starts on a guess.
 1. **`vcs.adapter` is `github-cli`** and `gh auth status` passes — every read and the PR itself go
    through `gh` (`${ARTEL_ROOT}/docs/config.md`, adapter identity checks). A failure stops the run
    naming the account or the adapter value.
-2. **A git checkout of `bratishka.repo` with push access to `origin`** — the build runs
-   `git fetch`, `git worktree`, `git merge` and `git push` in this checkout. A failure stops the
-   run naming the branch or the remote.
+2. **A git checkout of `bratishka.repo`** — the build runs `git fetch`, `git worktree`,
+   `git merge` and `git push` in this checkout. Push access is needed **only** when the engine
+   builds here: an executor with no `git`, no network or no push credentials gets
+   `error.kind: no_git` and delegates the mechanical merge and push (step 2), so the run never
+   ends in a silent dead end.
 3. **The configuration parses** — the engine's exit `2` is that check; print `error.message` and
    stop.
 
@@ -41,16 +45,24 @@ python3 ${ARTEL_ROOT}/scripts/bratishka.py testing-pr-plan --json
 ```
 
 `data.tasks` are the selected source PRs; `data.title`, `data.branch`, `data.base_ref`,
-`data.base_sha` and `data.repo` are the plan.
+`data.base_sha` and `data.repo` are the plan; `data.excluded` lists every PR the plan considered
+and dropped, with the reason — `draft`, `testing PR`, `title matched excludeTitlePatterns`,
+`no human code approval`, `QA already approved` or `review state unreadable (teams.codeReview)`.
 
-- `data.tasks` empty → say that no source PR is ready (code-reviewed and not QA-approved) and
-  stop.
-- Show a short table: ticket, PR number and head branch per source PR, then the planned title,
-  branch, base ref and base sha.
-- Refuse when today's testing PR or branch already exists: read
+- `data.tasks` empty → say that no source PR is ready (code-reviewed and not QA-approved), show
+  the excluded list, and stop — unless today's PR exists: then continue to step 2, which adopts
+  and verifies it. A dropped PR is never silent.
+- Show a short table: ticket, PR number and head branch per source PR, with its **Notes for QA**
+  (`data.tasks[].notes`) and **Platforms to test** (`data.tasks[].platforms`); then the planned
+  title, branch, base ref and base sha. Show the excluded list beside it, one line per PR with the
+  reason that dropped it.
+- `data.qa_team_unreadable` true → say explicitly, per affected candidate, that its **QA state is
+  unknown** (the QA team could not be read and no `qaLogins` fallback is configured), and name the
+  missing `read:org` permission. The PR stays a candidate, but its QA state is not "not approved".
+- Today's testing PR or branch already existing is **not** a refusal: read
   `python3 ${ARTEL_ROOT}/scripts/bratishka.py status --json --offline` for a `testing_prs` entry
-  dated today, and `git ls-remote --heads origin <branch>` for the planned branch. Say which one
-  exists and stop; one testing PR per day.
+  dated today, say it exists, and continue — the build adopts it (step 2). One PR per day, and it
+  is never a second one.
 - `--dry-run` → print the plan and the calls this run would take, then stop: nothing is built.
 - Unless `--yes`, ask with the `question` tool — **Build today's testing PR?** — options
   **Build it** / **Cancel**. On **Cancel**, or with no answer, stop: nothing was written.
@@ -71,6 +83,24 @@ python3 ${ARTEL_ROOT}/scripts/bratishka.py testing-pr-local --yes --json \
 The engine merges each head with a merge commit, runs `verify.commands` in the worktree, pushes the
 branch and opens the PR with `data.title` and `data.branch` exactly as planned. Read the answer:
 
+- `data.adopted` true — today's PR already existed, so nothing was built, merged or renamed. Compare
+  `data.checks` (title, head branch, base ref) and `data.head_sha_matches` (absent when `git` could
+  not read the remote) against the plan, show the existing PR, and continue at step 3. A `mismatch`
+  entry is a naming defect: report the field and the value it carries.
+- `error.kind: no_git` — this executor cannot build or push (no `git`, no network, no push
+  credentials). Stop nothing: `error.delegate` is a ready-made mechanical task. When
+  `bratishka.spawn.adapter` is `manual` or the task surface is unreachable, report **fallback not
+  configured** and stop. Otherwise spawn one `coder` task with `error.delegate`'s prompt,
+  `idempotency_key`, `preset`, `task_kind`, `repo_url` and `base_ref` (no `head_ref`). The prompt
+  is only the mechanical part — create the planned branch from the plan's base sha, one
+  `git merge --no-ff` per confirmed head as-is, one `git push -u` — with these constraints verbatim:
+  no PR creation, no push to the base or a source branch, no conflict resolution, no commit other
+  than the merge commits, no rebase/squash/force. Never compose a prompt of your own. Then verify
+  the reported branch head SHA against the remote, and open the PR from this skill:
+  `python3 ${ARTEL_ROOT}/scripts/bratishka.py testing-pr-open --include <confirmed> --head-sha
+  <verified-sha> --merge-note <line> --verify <line> --json`. A task whose status is `failed` only
+  because it was forbidden to open the PR is reported as such and judged by that verified SHA;
+  a conflict or branch protection is reported verbatim, never resolved.
 - `error.kind: changed_plan` — nothing was built. Say which confirmed PRs left or joined
   (`error.left` / `error.joined`) and ask again with the new `error.selected` set; continue only
   with an explicitly re-confirmed set.
@@ -87,9 +117,12 @@ branch and opens the PR with `data.title` and `data.branch` exactly as planned. 
 - `error.kind: worktree_dirty` — a verification command changed files, so the branch content and
   the verified content differ. Nothing was pushed. Name the files; the change belongs to a source
   PR, never to the testing branch.
-- Success → `data.pr_url`, `data.title`, `data.branch`, `data.merge_notes`, `data.verification`.
+- `error.kind: already_exists` — the branch is on `origin` with no readable PR. Nothing was
+  built or pushed. Report the branch and the kept worktree and stop; never rebuild it.
+- Success → `data.pr_url`, `data.title`, `data.branch`, `data.merge_notes`, `data.verification`,
+  `data.source_checks`.
 
-This is the only place the PR is created. Never open a second one, never rebuild the branch, and
+These are the only places the PR is created. Never open a second one, never rebuild the branch, and
 never assemble it by hand in the working checkout.
 
 ## 3. Verify the PR before reporting it
@@ -144,6 +177,10 @@ source PRs, the verification results and every check observed. Say what you saw:
 are published, which passed, which failed, which are still running. Zero published check runs means
 "not started yet" — not "green".
 
+**One CI line per bundled source PR**, with the state observed **on that PR** — from
+`data.source_checks` of the build (or `gh pr checks <n> --repo <repo>` when it is absent). Never
+infer a source PR's state from the testing PR's checks, and never call an empty check list green.
+
 Before sending the report, re-read every claim in it: each SHA, PR number and link must correspond
 to a call in this run. Anything that no call backs is reported as unknown.
 
@@ -163,6 +200,12 @@ to a call in this run. Anything that no call backs is reported as unknown.
 - NEVER call a PR green while a check failed or is pending, and never call an empty check list
   green.
 - NEVER bundle a PR outside the confirmed set.
+- NEVER drop a considered PR without its reason: show `data.excluded`, and say per candidate when
+  its QA state is unknown.
+- NEVER rebuild or rename today's PR: adopt it, verify it, report it.
+- NEVER let the `no_git` fallback's task create the PR, push to the base or a source branch,
+  resolve a conflict, make any non-merge commit, or rebase/squash/force — and never open the PR
+  before its branch head SHA is verified against the remote.
 
 ## Common mistakes
 

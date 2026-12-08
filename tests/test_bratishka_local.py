@@ -266,16 +266,29 @@ class LocalCommandCase(RepoFixture, unittest.TestCase):
         self.assertIn(self.branch, out['error']['message'])
         self.assertEqual(gh.created, [])
 
-    def test_an_existing_testing_pr_is_refused(self):
+    def test_an_existing_testing_pr_is_adopted_not_rebuilt(self):
         testing = source_pr(number=20, head=self.branch)
         testing['title'] = 'Testing ' + self.today
+        testing['base_ref'] = 'master'
         gh = CliGh([source_pr(), testing])
         code, out = self.run_cli(gh, '--yes')
-        self.assertEqual(code, 1)
-        self.assertEqual(out['error']['kind'], 'already_exists')
-        self.assertIn('#20', out['error']['message'])
+        self.assertEqual(code, 0)
+        self.assertTrue(out['data']['adopted'])
+        self.assertEqual(out['data']['pr']['number'], 20)
+        self.assertEqual(out['data']['mismatch'], [])
+        self.assertEqual(gh.created, [], 'the one-day PR is never opened twice')
+        self.assertFalse(self.worktree.exists(), 'the branch is never rebuilt')
+
+    def test_an_empty_plan_still_adopts_todays_pr(self):
+        testing = source_pr(number=20, head=self.branch)
+        testing['title'] = 'Testing ' + self.today
+        testing['base_ref'] = 'master'
+        gh = CliGh([testing])
+        code, out = self.run_cli(gh, '--yes')
+        self.assertEqual(code, 0)
+        self.assertTrue(out['data']['adopted'])
+        self.assertEqual(out['data']['tasks'], [])
         self.assertEqual(gh.created, [])
-        self.assertFalse(self.worktree.exists())
 
     def test_yes_builds_pushes_and_opens_the_pr_with_the_body(self):
         # `b.txt` exists only after the f1 merge, so a green check proves the

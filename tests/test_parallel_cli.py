@@ -30,6 +30,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 import parallel
+import parallel_launch
 
 CLI = ROOT / 'scripts' / 'parallel.py'
 TICKET = 'PROJ-123'
@@ -52,7 +53,7 @@ MUTATING_VERBS = frozenset({
     ('publication', 'record'), ('budget', 'reserve'),
 })
 CAPABILITIES = {
-    'version': '2.1.4',
+    'version': parallel_launch.PROVEN_VERSION,
     'api': {'app.version': True, 'model.list': True, 'session.create': True,
             'session.get': True, 'session.prompt': True, 'session.interrupt': True,
             'session.context': True},

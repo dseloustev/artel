@@ -22,7 +22,7 @@ OpenCode's discovery directories:
 | `~/.config/opencode/skills/artel-<name>/` | every artel skill: its `SKILL.md`, and beside it the skill's other Markdown files (the head and tail files of `artel-feature-development`, templates, references) |
 | `~/.config/opencode/commands/artel-<name>.md` | `/artel-<name>` command wrappers |
 | `~/.config/opencode/agents/artel-<name>.md` | the agent crew |
-| `~/.config/opencode/plugins/artel.ts` | the bridge plugin (beside `parallel.ts`, the worker-session adapter module it registers) |
+| `~/.config/opencode/plugins/artel/` | the plugin package directory: `index.ts` (the entry OpenCode discovers), `artel.ts` (the bridge) and `parallel.ts` (the worker-session adapter module it registers — a module, not a plugin) |
 | `~/.config/opencode/artel/` | full plugin copy (hooks, scripts, docs, skills, agents) |
 | `~/.config/opencode/.artel-install-manifest` | every path the last install placed |
 
@@ -190,8 +190,12 @@ function" = a v1 bridge or a malformed export). The SQLite transcripts
 (`~/.local/share/opencode/opencode.db`) show whether an injection persisted or was delivered
 in-memory only.
 
-Verified against OpenCode **2.0.32** (2026-10-19; originally 2.0.29 on 2026-10-15). Re-run
-this smoke after upgrading OpenCode.
+Verified against OpenCode **2.0.32** (2026-10-19; originally 2.0.29 on 2026-10-15) for the
+table above, and re-checked on **2.4.5** (2026-12-08) for the parts a moved install can break:
+the plugin loads from `plugins/artel/` with no failed-plugin warning in the log, the context
+hook and the `session.execution.succeeded` subscription fire (baseline and stop-block journals
+appear in host checkouts), and the adapter's five tools register and run. Re-run this smoke
+after upgrading OpenCode.
 
 The probes run isolated: install and every `opencode run` with `XDG_CONFIG_HOME` pointed at a
 throwaway config home, plus `--standalone` on each run — a bare `scripts/install-opencode.sh`

@@ -3,7 +3,7 @@
  *
  * The thin transport half of the Task 7 adapter (docs/opencode-parallel.md §2): four tools
  * registered by the bridge (`opencode/plugin/artel.ts`), each one a small sequence of
- * installed 2.1.4 plugin-client calls bracketed by the policy half
+ * installed plugin-client calls (re-proved on 2.4.5) bracketed by the policy half
  * (`scripts/parallel_launch.py`), which owns every decision -- request validation, the
  * capability gate, the launch journal, session verification, result recovery and
  * interruption semantics. Nothing here re-implements a schema or a lifecycle rule.
@@ -25,7 +25,10 @@
  * policy half independently refuses a caller that sits in a pinned worker root.
  *
  * The default export is intentionally absent: the bridge imports `registerParallel`, and a
- * standalone loader (a native proof wrapper) appends its own plugin definition.
+ * standalone loader (a native proof wrapper) appends its own plugin definition. The install
+ * keeps this file beside the bridge inside the `plugins/artel/` package directory, whose only
+ * entry point is `index.ts` — a flat `plugins/parallel.ts` would be read as a plugin and
+ * rejected for the missing default definition.
  */
 import { spawn } from "node:child_process"
 import os from "node:os"

@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Parallel mode runs on the installed OpenCode again.** The capability gate moved from
+  OpenCode 2.1.4 to 2.4.5 after a transport re-proof through the globally installed plugin: two
+  pinned workers created and prompted, one live status recovered durably, one interrupted
+  mid-turn and reported `outcome: interrupted`. The report that refused it had all seven client
+  names `true`, so the version pin was the refusal, not a capability gap — the same shape as
+  2.0.32 → 2.1.4 ([docs/opencode-parallel.md](docs/opencode-parallel.md) §14 records the evidence and
+  its limits: no `result.json`, no integration, no two-seat overlap, no queue or remote store).
+  `ctx.app.version` turned out to be read **per plugin instance**, so a location booted before an
+  upgrade keeps reporting the old number; the contract now says to restart the service after
+  upgrading OpenCode, before arming a parallel run.
+- **The plugin installs as a package directory.** OpenCode 2 loads every direct `.ts` file under
+  a `plugins/` directory as a plugin, so the flat `plugins/parallel.ts` — a module that exports
+  no default definition on purpose — was rejected on every start. The install now places
+  `plugins/artel/{index.ts,artel.ts,parallel.ts}`: one plugin package resolved by `index.ts`,
+  with the adapter as a plain sibling module the bridge imports. Uninstall removes both the
+  directory and the flat pair an older install left behind.
+
+### Fixed
+
+- **"failed to load plugin … parallel.ts" no longer appears in the server log on every start.**
+
 ## [0.54.0] - 2026-12-04
 
 ### Changed

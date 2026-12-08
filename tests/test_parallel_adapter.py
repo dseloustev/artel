@@ -144,7 +144,7 @@ class WorkerCase(unittest.TestCase):
         value.update(overrides)
         return value
 
-    def capabilities(self, version='2.1.4', **api_overrides):
+    def capabilities(self, version=parallel_launch.PROVEN_VERSION, **api_overrides):
         api = {key: True for key in parallel_launch.REQUIRED_API}
         api.update(api_overrides)
         return {'version': version, 'api': api}
@@ -424,7 +424,7 @@ class TestCapabilitiesPolicy(AdapterCase):
     def test_the_proven_version_and_api_are_accepted(self):
         report = parallel_launch.capability_report(self.capabilities())
         self.assertTrue(report['ok'])
-        self.assertEqual(report['version'], '2.1.4')
+        self.assertEqual(report['version'], parallel_launch.PROVEN_VERSION)
         self.assertEqual(report['reasons'], [])
 
     def test_another_version_is_refused_before_any_effect(self):
@@ -1419,11 +1419,21 @@ class TestAdapterDocs(unittest.TestCase):
                        'not a second orchestrator'):
             self.assertIn(phrase, text, phrase)
 
+    def test_the_contract_names_the_proven_version(self):
+        """The gate refuses any version but the pin, so the contract and the pin move together."""
+        self.assertIn(parallel_launch.PROVEN_VERSION, flat('docs/opencode-parallel.md'))
+
 
 @unittest.skipUnless(shutil.which('bash'), 'the installer is a bash script')
 class TestInstallerPlacesTheAdapter(unittest.TestCase):
     """The bridge imports `./parallel`, so an install that copies only artel.ts leaves the
-    adapter tools unregistered (and the capability preflight refusing parallel mode)."""
+    adapter tools unregistered (and the capability preflight refusing parallel mode).
+
+    Both files go into the `plugins/artel/` package directory, whose `index.ts` is the only
+    entry point: OpenCode discovers an immediate directory under `plugins/` as one plugin and
+    resolves it by file name, so a flat `plugins/parallel.ts` was read as a plugin of its own
+    and rejected on every boot for its (deliberate) missing default definition.
+    """
 
     def test_the_installer_places_the_adapter_beside_the_bridge(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1433,12 +1443,17 @@ class TestInstallerPlacesTheAdapter(unittest.TestCase):
                                   env=env)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             plugins = home / 'config' / 'opencode' / 'plugins'
-            self.assertTrue((plugins / 'artel.ts').is_file())
-            self.assertTrue((plugins / 'parallel.ts').is_file())
+            self.assertTrue((plugins / 'artel' / 'index.ts').is_file())
+            self.assertTrue((plugins / 'artel' / 'artel.ts').is_file())
+            self.assertTrue((plugins / 'artel' / 'parallel.ts').is_file())
+            # The flat pair an older install left behind would be loaded as plugins on its own.
+            self.assertFalse((plugins / 'artel.ts').exists())
+            self.assertFalse((plugins / 'parallel.ts').exists())
+            entry = (plugins / 'artel' / 'index.ts').read_text(encoding='utf-8')
+            self.assertIn('export { default } from "./artel"', entry)
             manifest = (home / 'config' / 'opencode' / '.artel-install-manifest').read_text(
                 encoding='utf-8')
-            self.assertIn('plugins/artel.ts', manifest)
-            self.assertIn('plugins/parallel.ts', manifest)
+            self.assertIn('plugins/artel', manifest)
             installed = home / 'config' / 'opencode' / 'artel' / 'scripts' / 'parallel_launch.py'
             self.assertTrue(installed.is_file(),
                             'the adapter policy half must ship with the plugin copy')

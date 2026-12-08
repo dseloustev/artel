@@ -1,6 +1,6 @@
 # OpenCode parallel workers — frozen contract
 
-*Status: v0.2 · 2026-10-26 · proven on OpenCode 2.1.4*
+*Status: v0.3 · 2026-12-08 · proven on OpenCode 2.4.5*
 
 Sub-project 2c runs one worker session per task on the OpenCode host. This file is the
 contract the native capability gate froze: it fixes the session interfaces the adapter
@@ -16,8 +16,8 @@ them through `scripts/parallel.py` (§13.10-§13.11), and `parallel.seats` absen
 the serial procedure exactly as it is (a boolean is not an integer and fails configuration
 validation).
 
-Proven against **OpenCode 2.1.4** only (re-proved 2026-10-26; originally 2.0.29, re-proved on
-2.0.32 on 2026-10-19).
+Proven against **OpenCode 2.4.5** only (re-proved 2026-12-08; originally 2.0.29, re-proved on
+2.0.32 on 2026-10-19 and on 2.1.4 on 2026-10-26).
 The names below are the installed v2 HTTP API and event stream, retrieved through
 `opencode api get /openapi.json`; capability coverage is exactly the proven version, not every
 V2 release, so a version change re-runs the gate before parallel mode is enabled.
@@ -36,8 +36,8 @@ barrier until the observer had recorded `started == {A, B}` and `completed == {}
 event stream; only then were they released. Both made a distinct file edit and ran an
 ordinary task check, and the existing bridge hooks ran in each worker's own root.
 
-Demonstrated natively on 2.1.4 (re-proved 2026-10-26; originally 2.0.29, re-proved on 2.0.32 on
-2026-10-19): explicit
+Demonstrated natively on 2.4.5 (re-proved 2026-12-08; originally 2.0.29, re-proved on 2.0.32 on
+2026-10-19 and on 2.1.4 on 2026-10-26): explicit
 `location`/`agent`/`model` on session create; concurrent sessions with per-session event
 streams; `session.execution.started` and `session.execution.succeeded`; interrupt with a
 durable `interrupted` outcome; durable status and message recovery after a deliberately
@@ -151,9 +151,11 @@ its own checkout without touching global state.
 
 **Capabilities.** `workerCapabilities` is read-only and reports the installed version and the
 plugin-client surface the adapter needs. `startWorker` re-checks that report first: anything
-but exactly 2.1.4 with the full surface is refused (`unsupported_version` /
+but exactly 2.4.5 with the full surface is refused (`unsupported_version` /
 `unsupported_api`) before any journal, session or prompt exists. The coordinator's preflight
-consumes this report before its first claim or worker creation (§12).
+consumes this report before its first claim or worker creation (§12). The version is read per
+plugin instance, so a location that booted before an OpenCode upgrade keeps reporting the old
+one until it reloads: after an upgrade, restart the service before arming a parallel run.
 
 **Requests.** `startWorker` takes `{assignment, agent, prompt{text, delivery?}, permissions?}`
 — the strict schema-1 assignment plus the worker role, the pinned prompt and an optional
@@ -1472,3 +1474,35 @@ one claim and one document; no worker was launched and nothing was published, so
 the two adapters and the claim order against a live daemon — not a full remote-backed parallel
 cycle. The rows and the stored version stay in `artel-smoke` as the trail; they are not cleaned
 up, and no real project was touched.
+
+**Capability re-proof on 2.4.5 (2026-12-08).** The installed service moved to 2.4.5, which the
+gate refused by design — parallel mode was refused on the maintainer's own host, not merely
+unproven: `workerCapabilities` answered `unsupported_version` with `2.4.4 != 2.1.4` while all
+seven client names reported `true`. The gate was then re-run **through the default globally
+installed plugin** — no wrapper, no scratch install root, no downgrade:
+`~/.config/opencode/plugins/artel/` registered the five adapter tools and
+`~/.config/opencode/artel/scripts/parallel_launch.py` answered every policy call. Recorded on a
+disposable scratch host (`PROOF-15`, phase 1, file-backed, no `.artel/config.json`, so its
+worker hooks stayed inert): `workerCapabilities` `ok: true` for 2.4.5 with the full seven-name
+surface; `owner acquire` under a coordinator session and `worktree create` for two detached
+per-task worktrees; `startWorker` created and prompted two pinned `artel-implementer` workers
+(`adopted: false`, distinct sessions `ses_298c0374…` and `ses_9f3b9d9f…`) at
+`tokenguard/deepseek-flash`, the launch journal written before each session and `prompted`
+after each prompt; `workerStatus` recovered the live one durably (`present: true`,
+`state: running`); `interruptWorker` interrupted the second mid-turn
+(`{"interrupted": true, "already_interrupted": false}`), after which `workerStatus` reported
+`outcome: interrupted`, `success: false`, `result_error: "missing"` — a non-success, never an
+idle-means-done.
+
+Deviations disclosed: `PROVEN_VERSION` was set to `'2.4.5'` in the **installed** copy for the
+run, since the pin it carries is the thing being re-proved; the committed source now carries
+the same value. The coordinator was a native session created at the scratch host through the
+HTTP API and prompted with the exact tool calls, not an agent run driven by a skill. Neither
+worker wrote a `result.json`, so result validation, integration, publication and worktree
+cleanup were not exercised; there was no `seats: 2` overlap, no configured setup, no queue claim
+and no remote store. This proves the adapter transport (`session.create`, `prompt`, `get`,
+`interrupt`), the launch journal and the worker-role marker path on 2.4.5 — not a full task
+cycle. One behavior this run settled: `ctx.app.version` is read per plugin instance, so a
+location that booted before the upgrade keeps reporting the old version (the maintainer's
+working location reported `2.4.4` while a freshly created one reported `2.4.5`), which is why
+the contract now says to restart the service after upgrading before arming a parallel run.

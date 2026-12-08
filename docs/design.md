@@ -152,8 +152,9 @@ move to the decision log.
   equivalent argues for `sonnet`, and their only measurement points the other way.
 - **Sub-project 2c: parallel seats.** Shipped behind `parallel.seats` (absent or `1` is the
   serial procedure); the frozen contract is [opencode-parallel.md](opencode-parallel.md),
-  proven against OpenCode 2.1.4 (re-proved 2026-10-26; originally 2.0.29, then 2.0.32) and validated end
-  to end on a real host fixture in local file-backed mode (2026-10-16: worker changes →
+  proven against OpenCode 2.4.5 (re-proved 2026-12-08; originally 2.0.29, then 2.0.32, then
+  2.1.4 on 2026-10-26) and validated end to end on a real host fixture in local
+  file-backed mode (2026-10-16: worker changes →
   scoped gate → task review → transport/apply/one-cycle commit → durable publication,
   `seats: 2` with pause/resume plus a `seats: 1` sample). Per-task worktrees ([worktrees.md](worktrees.md)) replace shared-tree
   workers, and the 2026-10-13 per-cycle commits replace wave-level commits, so the six
@@ -2060,3 +2061,24 @@ move to the decision log.
   promises). Spec and plan:
   `docs/superpowers/specs/2026-12-04-bratishka-0.3.0-delta.md`,
   `docs/superpowers/plans/2026-12-04-bratishka-0.3.0-adoptions.md`.
+- **2026-12-08 — The parallel gate moved to OpenCode 2.4.5, and the plugin installs as a package
+  directory.** Two things broke when the service upgraded past 2.1.4, only one of them loud. The
+  gate refused parallel mode on the maintainer's own host by design — `unsupported_version` with
+  all seven client names still `true` — the same shape as 2.0.32 → 2.1.4, so it was re-proved
+  rather than relaxed: the adapter, driven through the global install, created and prompted two
+  pinned workers, recovered one live status and interrupted the other mid-turn, on a disposable
+  scratch host. `PROVEN_VERSION` is now `2.4.5`; the proof record and its limits (no
+  `result.json`, no integration, no `seats: 2` overlap, no queue or remote store) are in
+  [opencode-parallel.md](opencode-parallel.md) §14. The run also settled that `ctx.app.version`
+  is read **per plugin instance**, so a location that booted before the upgrade keeps reporting
+  the old number (the working location said `2.4.4` while a fresh one said `2.4.5`) — the gate
+  is only as fresh as the location that feeds it, so the contract now says to restart the
+  service after upgrading. Separately, the boot log carried a warning nobody had read: OpenCode 2
+  loads every direct `.ts` file under a `plugins/` directory as a plugin, so the flat
+  `plugins/parallel.ts` — a module with no default definition on purpose — was rejected on every
+  start ("Plugin must export a default definition with an id and an effect or setup function").
+  The install now places `plugins/artel/{index.ts,artel.ts,parallel.ts}`: a directory is one
+  plugin package resolved by file name (`server` first, else `index`), so the bridge keeps its
+  name, `parallel.ts` stays a plain sibling module, and the warning is gone.
+  Deliberately not adopted: relaxing the exact-version gate to a range — the pin's whole value is
+  that an unproven minor refuses instead of guessing.

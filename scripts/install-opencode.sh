@@ -7,8 +7,10 @@
 # Layout (details: docs/opencode.md):
 #   ~/.config/opencode/artel/               full plugin copy (hooks, scripts, docs,
 #                                           skills, agents, bridge plugin) — baked in place
-#   ~/.config/opencode/plugins/*.ts         the bridge plugin and its sibling modules
-#                                           (the parallel worker-session adapter)
+#   ~/.config/opencode/plugins/artel/       the plugin, as one package directory: index.ts
+#                                           (the entry OpenCode discovers), artel.ts (the
+#                                           bridge) and parallel.ts (the worker-session
+#                                           adapter module the bridge imports)
 #   ~/.config/opencode/skills/artel-*/      the baked skills: SKILL.md, and beside it the
 #                                           skill's other Markdown files (the head and tail
 #                                           files of artel-feature-development, templates)
@@ -54,7 +56,9 @@ if [ "${1:-}" = "--remove" ]; then
     rm -rf "$OC/skills"/artel-* 2>/dev/null || true
     rm -f "$OC/agents"/artel-*.md "$OC/commands"/artel-*.md 2>/dev/null || true
   fi
-  rm -rf "$DEST" "$OC/plugins/artel.ts"
+  # Both plugin layouts: the package directory, and the flat pair an older install placed
+  # directly in the discovery directory (either file left behind loads or fails on its own).
+  rm -rf "$DEST" "$OC/plugins/artel" "$OC/plugins/artel.ts" "$OC/plugins/parallel.ts"
   echo "artel: removed from $OC"
   exit 0
 fi
@@ -132,19 +136,25 @@ for file in "$DEST/opencode/dist/commands/"*.md; do
   COMMANDS=$((COMMANDS + 1))
 done
 
-# 4. The plugin files: the bridge and its sibling modules (the bridge imports the parallel
-#    adapter from `./parallel.ts`, so both must land beside each other).
+# 4. The plugin, as one package directory. OpenCode 2 discovers an immediate directory under
+#    `plugins/` as a plugin package and, without a `package.json`, resolves it by file name:
+#    `server` first, else `index`. The bridge imports the parallel adapter from `./parallel`,
+#    so both land inside that directory — and the adapter, which exports no default definition
+#    on purpose, is never read as a plugin of its own. A flat `plugins/parallel.ts` was, and
+#    the loader rejected it on every boot ("Plugin must export a default definition...").
+PLUGIN_DIR="$OC/plugins/artel"
 PLUGINS=0
+rm -rf "$PLUGIN_DIR"
+mkdir -p "$PLUGIN_DIR"
 for file in "$DEST/plugin/"*.ts; do
   [ -f "$file" ] || continue
-  name="$(basename "$file")"
-  cp "$file" "$OC/plugins/$name"
-  record "plugins/$name"
+  cp "$file" "$PLUGIN_DIR/"
   PLUGINS=$((PLUGINS + 1))
 done
+record "plugins/artel"
 record "artel"
 
 mv "$TMP_MANIFEST" "$MANIFEST"
 
-echo "artel: installed $SKILLS skills, $AGENTS agents, $COMMANDS commands, $PLUGINS plugins"
+echo "artel: installed $SKILLS skills, $AGENTS agents, $COMMANDS commands, $PLUGINS plugin modules"
 echo "artel: restart opencode to load them; see docs/opencode.md"

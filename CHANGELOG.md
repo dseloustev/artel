@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-08
+
 ### Added
 
 - **`/artel-dartdoc` — the API-documentation stage.** A new orchestrator and its

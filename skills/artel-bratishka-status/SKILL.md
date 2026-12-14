@@ -43,6 +43,13 @@ Render, in this order, from `data`:
 This skill **writes nothing** and is safe at any time. It never posts, merges or closes.
 The approval rules, buckets and flags are in `${ARTEL_ROOT}/docs/bratishka-duty.md`.
 
+When an entry has turned into requirements work — three `/agent` rounds that only moved the
+symptom, a finding whose fix is a design decision, or a requirement that has to be clarified first —
+say beside the board that the answer is the hand-back, `/artel-bratishka-return-to-human <pr>`, and
+why (`${ARTEL_ROOT}/docs/bratishka-duty.md`, `## Returning a task to a human`). That suggestion is
+yours, not `data.next_actions`: keep it out of the engine's list and name the entry it is about. The
+person decides.
+
 ## Hard rules
 
 - NEVER write, post, merge, close or label anything: the board is read-only.

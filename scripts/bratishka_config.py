@@ -56,10 +56,14 @@ DEFAULTS = {
         'status': '',
         'addLabels': ['human-only'],
         'removeLabels': [],
+        'commentLanguage': '',
     },
 }
 
 SPAWN_ADAPTERS = ('manual', 'client-api', 'mcp')
+# The languages `bratishka.return.commentLanguage` accepts: the ones the engine
+# carries wrapper sentences for. Empty means `language.pr`.
+RETURN_LANGUAGES = ('en', 'ru')
 # `auto` derives the prefix from the issue type; `''` keeps the pre-scheme name.
 BRANCH_PREFIXES = ('', 'auto', 'feature', 'bugfix')
 REPO_RE = re.compile(r'[^\s/]+/[^\s/]+')
@@ -199,6 +203,14 @@ def _validate(block):
             'invalid_config',
             'bratishka.return.addLabels and removeLabels both name {}'.format(
                 ', '.join(sorted(both))))
+    _string(block['return']['commentLanguage'], 'bratishka.return.commentLanguage')
+    if (block['return']['commentLanguage']
+            and block['return']['commentLanguage'] not in RETURN_LANGUAGES):
+        raise ConfigError(
+            'invalid_config',
+            'bratishka.return.commentLanguage is not one of {}: {!r}'.format(
+                ', '.join(repr(value) for value in RETURN_LANGUAGES),
+                block['return']['commentLanguage']))
 
 
 def pr_language(repo):

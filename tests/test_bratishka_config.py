@@ -92,6 +92,41 @@ class TestLoad(ConfigCase):
                 self.assertIn('delegate.maxBatch', ctx.exception.message)
 
 
+class TestReturnBlock(ConfigCase):
+    """`bratishka.return`: the hand-back's status, labels and comment language."""
+
+    def test_the_block_defaults_are_the_documented_ones(self):
+        block = cfg.load(self.repo.name)['return']
+        self.assertEqual(block['status'], '')
+        self.assertEqual(block['addLabels'], ['human-only'])
+        self.assertEqual(block['removeLabels'], [])
+        self.assertEqual(block['commentLanguage'], '', 'empty means language.pr')
+
+    def test_the_ticket_comment_language_is_a_string_and_a_known_language(self):
+        for value in ('en', 'ru', ''):
+            with self.subTest(value=value):
+                self.write({'bratishka': {'return': {'commentLanguage': value}}})
+                self.assertEqual(cfg.load(self.repo.name)['return']['commentLanguage'],
+                                 value)
+
+    def test_an_unknown_language_and_a_wrong_type_are_invalid_config(self):
+        for value in ('de', 'ru-RU', 3, None):
+            with self.subTest(value=value):
+                self.write({'bratishka': {'return': {'commentLanguage': value}}})
+                if value is None:
+                    # A null counts as absent, like a missing key.
+                    self.assertEqual(cfg.load(self.repo.name)['return']
+                                     ['commentLanguage'], '')
+                    continue
+                with self.assertRaises(cfg.ConfigError) as ctx:
+                    cfg.load(self.repo.name)
+                self.assertEqual(ctx.exception.kind, 'invalid_config')
+                self.assertIn('return.commentLanguage', ctx.exception.message)
+
+    def test_the_language_lists_are_the_ones_the_docs_name(self):
+        self.assertEqual(cfg.RETURN_LANGUAGES, ('en', 'ru'))
+
+
 class TestTemplates(unittest.TestCase):
     def test_render(self):
         self.assertEqual(cfg.render('Testing {dd}-{mm}-{yy}', date(2026, 11, 1)),

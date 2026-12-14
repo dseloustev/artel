@@ -183,7 +183,8 @@ placeholder the init interview replaces.
     "return": {
       "status": "",
       "addLabels": ["human-only"],
-      "removeLabels": []
+      "removeLabels": [],
+      "commentLanguage": ""
     }
   }
 }
@@ -688,6 +689,7 @@ router whether those two routes are live.
 | `bratishka.return.status` | string | `""` | The status name a handed-back task goes to, matched **exactly** against the available transitions. Empty: resolve the `return` intent from the alias lists in [tracker-status.md](tracker-status.md). An explicit value never falls back to an alias. | `return-to-human` |
 | `bratishka.return.addLabels` | array of strings | `["human-only"]` | Labels the hand-back adds to the ticket: the marker that stops the task being read as bot work. A label the ticket already carries is reported and not re-added; a blank label is `invalid_config`. | `return-to-human` |
 | `bratishka.return.removeLabels` | array of strings | `[]` | Labels the hand-back removes, for a host whose bot owns a work label of its own. A label the ticket never carried is reported and not removed; naming the same label in both lists is `invalid_config`. | `return-to-human` |
+| `bratishka.return.commentLanguage` | string | `""` | `"en"` \| `"ru"` \| `""`. The language of the **ticket** comment the hand-back leaves; empty means `language.pr`, the key that already owns tracker comments. The pull request's close comment is always English, like the PR title. A value outside the pair is `invalid_config`. | `return-to-human` |
 
 The block is optional, like [knowledge](#knowledge--the-institutional-memory-mirror), and
 every key has a working default. `repo` and `baseRef` fall back to `gh repo view`; `botLogin`

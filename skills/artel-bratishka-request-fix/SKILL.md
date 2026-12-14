@@ -30,6 +30,13 @@ Every engine call prints one envelope. Exit `2` is a configuration or environmen
 `error.message` and stop. Exit `1` with `error.kind: nothing_to_do` is a state answer, not an
 error.
 
+**Before composing another round.** When the review has already taken three `/agent` rounds that
+only moved the symptom, when what the finding asks for is a design decision, or when the
+requirement itself has to be clarified before the code can be right, a fourth comment is the wrong
+tool: propose the hand-back — `/artel-bratishka-return-to-human <pr>` — and say which finding and
+why (`${ARTEL_ROOT}/docs/bratishka-duty.md`, `## Returning a task to a human`). The person decides;
+with their go-ahead, hand it back instead of posting.
+
 ## Prerequisites
 
 One call each; nothing is posted on a guess.
@@ -127,6 +134,11 @@ python3 ${ARTEL_ROOT}/scripts/bratishka.py compose-fix --pr <n> --json \
 - `<date>` is today's local date in `YYYY-MM-DD`; `<n>` is the PR number. Omit `--notes` when
   there are none; never pass an empty string.
 - Exit `1` with `nothing_to_do` → nothing was selected and there are no notes; say so and stop.
+
+An instruction about **how** the work continues belongs in these notes — "finish the existing PR, do
+not open a new one", "leave the generated files alone" — and never in the ticket's description: the
+description stays the task itself and never references the pull request
+(`${ARTEL_ROOT}/docs/bratishka-duty.md`, `## Requesting a fix`).
 
 `data.body` is the comment and `data.body_path` the file written. Each finding is composed as a
 block, not a line: its anchor, the diff hunk with the commented line marked, every image the
@@ -242,6 +254,7 @@ strength of it.
 | Polling forever after 5 minutes with no task | Report the comment URL and say the dashboard has not shown the task |
 | Treating `data.dashboard_online: false` as a failure | Proceed, and say correlation is unavailable |
 | Posting on a PR that closed while you composed | Re-read `state` immediately before posting |
+| Posting a fourth round on a design decision or a requirement the bot cannot settle | Propose `/artel-bratishka-return-to-human` and say which finding and why |
 
 The full contract for this flow is `${ARTEL_ROOT}/docs/bratishka-duty.md` (`## Requesting a fix`,
 `## Safety and degradation`).

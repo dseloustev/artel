@@ -58,7 +58,7 @@ class TestConfigDocs(unittest.TestCase):
             'bratishka.delegate.reviewerLogin', 'bratishka.delegate.maxBatch',
             'bratishka.delegate.branchPrefix',
             'bratishka.return.status', 'bratishka.return.addLabels',
-            'bratishka.return.removeLabels',
+            'bratishka.return.removeLabels', 'bratishka.return.commentLanguage',
         ):
             self.assertIn(key, text, key)
 
@@ -94,6 +94,25 @@ class TestContractDoc(unittest.TestCase):
                        'already_present', 'bot-working', '/artel-bratishka-cancel-testing-pr',
                        'a human should do this task, not the bot, because'):
             self.assertIn(phrase, section, phrase)
+
+    def test_carries_the_hand_backs_languages_labels_and_description_rule(self):
+        """The three manual fixes of 2026-12-14 and the description rule, pinned."""
+        text = read('docs/bratishka-duty.md')
+        section = ' '.join(
+            text.split('\n## Returning a task to a human\n', 1)[1]
+            .split('\n## ', 1)[0].split())
+        for phrase in ('bratishka.return.commentLanguage', '--reason-file-ticket',
+                       'ticket-language-unsupported', '--add-label', '--remove-label',
+                       'never references the pull request', 'never in the description',
+                       'only moved the symptom'):
+            self.assertIn(phrase, section, phrase)
+
+    def test_the_fix_contract_puts_the_continue_instruction_in_the_comment(self):
+        text = read('docs/bratishka-duty.md')
+        section = ' '.join(
+            text.split('\n## Requesting a fix\n', 1)[1].split('\n## ', 1)[0].split())
+        self.assertIn('never part of the ticket', section)
+        self.assertIn('never references the pull request', section)
 
     def test_carries_the_approval_and_naming_rules(self):
         text = read('docs/bratishka-duty.md')
@@ -146,3 +165,48 @@ class TestSkillConventions(unittest.TestCase):
         text = read('skills/README.md')
         for phrase in ('`## Prerequisites`', '`## Hard rules`', '`## Common mistakes`'):
             self.assertIn(phrase, text, phrase)
+
+
+class TestHandBackSkill(unittest.TestCase):
+    """What the skills promise a person: drafted reasons, per-run labels, no config edits."""
+
+    def flat(self, rel):
+        return ' '.join(read(rel).split())
+
+    def test_the_hand_back_skill_carries_the_reason_rules(self):
+        text = self.flat('skills/artel-bratishka-return-to-human/SKILL.md')
+        for phrase in ('clause after "because"', 'use it as written',
+                       'never paste that formula on top'):
+            self.assertIn(phrase, text, phrase)
+
+    def test_the_hand_back_skill_carries_both_languages(self):
+        text = self.flat('skills/artel-bratishka-return-to-human/SKILL.md')
+        for phrase in ('--reason-file-ticket', 'return-<n>.reason-ticket.md',
+                       'bratishka.return.commentLanguage', 'translates nothing'):
+            self.assertIn(phrase, text, phrase)
+
+    def test_the_hand_back_skill_asks_once_about_status_and_labels(self):
+        text = self.flat('skills/artel-bratishka-return-to-human/SKILL.md')
+        for phrase in ('## 4. Ask once: the status and the labels', '--add-label',
+                       '--remove-label', 'needs no config edit'):
+            self.assertIn(phrase, text, phrase)
+
+    def test_the_skill_s_argument_hint_and_the_reference_agree(self):
+        hint = next(line for line in read(
+            'skills/artel-bratishka-return-to-human/SKILL.md').splitlines()
+            if line.startswith('argument-hint:'))
+        for flag in ('--reason-file-ticket', '--add-label', '--remove-label'):
+            self.assertIn(flag, hint)
+        entry = read('docs/skills-reference.md').split('### return-to-human', 1)[1]
+        entry = entry.split('\n### ', 1)[0]
+        for flag in ('--reason-file-ticket', '--add-label', '--remove-label'):
+            self.assertIn(flag, entry)
+
+    def test_the_duty_skills_propose_the_hand_back(self):
+        for name in ('artel-bratishka-status', 'artel-bratishka-request-fix'):
+            with self.subTest(name):
+                text = self.flat('skills/{}/SKILL.md'.format(name))
+                self.assertIn('/artel-bratishka-return-to-human', text)
+                self.assertIn('only moved the symptom', text)
+        fix = self.flat('skills/artel-bratishka-request-fix/SKILL.md')
+        self.assertIn('never in the ticket', fix)

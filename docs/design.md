@@ -2082,3 +2082,25 @@ move to the decision log.
   name, `parallel.ts` stays a plain sibling module, and the warning is gone.
   Deliberately not adopted: relaxing the exact-version gate to a range — the pin's whole value is
   that an unproven minor refuses instead of guessing.
+- **2026-12-14 — The hand-back speaks two languages, and the reason is the clause.** The first real
+  hand-back in a host project worked and still cost three manual fixes, so the rules moved from
+  habit into the engine. The reason is now, by contract and by code, the **clause** the
+  hand-back formula introduces: `bratishka_return.compose_*` own the formula and `reason_clause`
+  cuts it off a reason that already opens with it (`A human should do this task, not the bot,
+  because`, its "needs to be handled by a human rather than a bot" variant, and the Russian form),
+  which makes a doubled clause impossible rather than merely discouraged. Language is split the way
+  the project already splits it: the close comment is English like the PR title, the ticket comment
+  follows `bratishka.return.commentLanguage` (empty → `language.pr`, so a host that writes Russian
+  tracker comments gets a Russian ticket comment with one key unset), and when they differ the run
+  takes a second clause as `--reason-file-ticket` — the engine translates nothing, and rather than
+  shipping an English sentence in a Russian comment it refuses with `reason_required` naming the
+  flag. Label operations became per-run flags (`--add-label`, `--remove-label`) and the skill asks
+  once for them next to the status, because dropping the bot's work label is a judgement about one
+  hand-back; making it a config edit turned a decision into repository churn. Two rules that had
+  been learned but not written down are now contract: the duty skills propose the hand-back instead
+  of a fourth `/agent` round (three rounds that only moved the symptom, a design decision, a
+  requirement to clarify), and the ticket description never references the pull request — an
+  instruction about continuing the work belongs in the bot request. Deliberately not adopted: a
+  configurable language for the close comment (the PR title's English rule is the same rule), an
+  engine-side translation of the reason (the person's sentence is the artifact), and a
+  `--reason-drafted` flag (the approval is recorded in the run's report, not in the payload).

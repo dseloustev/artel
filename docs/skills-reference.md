@@ -1160,18 +1160,25 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 - **Purpose:** Hand a bot task back to a person — close its pull request unmerged with the written
   reason, move the ticket to its queue status, apply the human-only labels, and report the
   hand-back with what the read-back shows.
-- **Invocation:** `/artel-bratishka-return-to-human <pr> --reason-file <path> [--status <name>] [--yes]`
+- **Invocation:** `/artel-bratishka-return-to-human <pr> --reason-file <path>
+  [--reason-file-ticket <path>] [--status <name>] [--add-label <name>] [--remove-label <name>]
+  [--yes]`
 - **Reads:** `.artel/config.json` (`bratishka`, `bratishka.return`, `vcs.adapter`); the pull request
   through `gh`, with its issue comments when it is already closed; the ticket and its transitions
   through the tracker's MCP tools; the dashboard's live tasks when `bratishka.dashboardUrl` is set.
 - **Writes:** the gathered facts under `.artel/run/bratishka/<date>/return-<n>/`; `gh pr close` with
   the composed close comment and one journal line; the ticket's label list, its status move and one
   comment through the tracker's MCP tools.
-- **Pauses:** once, before the close — the plan and a `question`-tool Hand it back / Cancel. `--yes`
-  skips it; without it nothing is written.
+- **Pauses:** twice — once on the plan for the status and label operations this hand-back uses (the
+  config values are the default), once before the close with a `question`-tool Hand it back / Cancel.
+  `--yes` skips the close prompt; without it nothing is written.
 - **Notes:** deterministic engine output (`scripts/bratishka.py return-pr`), which plans without
-  `--yes` and closes with it. The reason is required (`reason_required`) and both comments are
-  composed from it, so the close message and the ticket record cannot disagree. A pull request
-  already closed by a hand-back answers `closed-by-handback` and only the ticket side is finished,
-  because the close comment carries a marker. The guards, the `return` intent, the label operations
-  and the outcomes are in [bratishka-duty.md](bratishka-duty.md).
+  `--yes` and closes with it. The reason is required (`reason_required`) and is the clause the
+  hand-back formula introduces: the engine supplies the formula and cuts it off a reason that
+  already carries one, so the close message and the ticket record cannot disagree or repeat
+  themselves. The close comment is English; the ticket comment follows
+  `bratishka.return.commentLanguage` and takes its own clause as `--reason-file-ticket` when that
+  language differs. A pull request already closed by a hand-back answers `closed-by-handback` and
+  only the ticket side is finished, because the close comment carries a marker. The guards, the
+  `return` intent, the label operations and the outcomes are in
+  [bratishka-duty.md](bratishka-duty.md).

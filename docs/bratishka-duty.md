@@ -43,7 +43,7 @@ what it feeds:
 - **Delegate** — `delegate.startStatus` (`""`), `delegate.handoffStatus` (`""`),
   `delegate.reviewerLogin` (`""`), `delegate.maxBatch` (`5`).
 - **Return** — `return.status` (`""`), `return.addLabels` (`["human-only"]`),
-  `return.removeLabels` (`[]`).
+  `return.removeLabels` (`[]`), `return.commentLanguage` (`""`, meaning `language.pr`).
 
 `spawn.promptFile` and `testingPr.bodyFile` are **overrides**. Empty, the engine builds the prompt
 and the body itself in the fixed shape above. A path to a Markdown file replaces that text: it is
@@ -324,6 +324,12 @@ payload. Line structure is kept, so numbered steps and lists arrive intact.
 lists, and a reviewer's thread can never be selected. `bratishka.fixCommand` is the command word,
 `/agent` by default.
 
+**The instruction to continue belongs here, not in the ticket.** "Finish the existing PR, do not
+open a new one", "leave the generated files alone" — an instruction about how the work continues is
+part of this comment, where the bot reads it, and never part of the ticket's description: the
+description stays the task itself and never references the pull request
+([Returning a task to a human](#returning-a-task-to-a-human)).
+
 Two guards come before posting:
 
 - **Active-task guard** — `task-find --pr N`; its `active_tasks` list holds every `active` or
@@ -483,11 +489,37 @@ queue in one motion: the pull request is closed unmerged with the reason written
 left on the ticket, the ticket goes back to its queue status, and its labels say a human owns it.
 `/artel-bratishka-return-to-human` performs all four; nothing here merges, and no branch is deleted.
 
+**Hand back instead of asking again.** Three `/agent` rounds that only moved the symptom, a
+finding whose fix is a design decision the bot cannot make, or a requirement that has to be
+clarified before any code can be right: each one is this hand-back, not a fourth round. The duty
+skills propose it at that point — the board when a queue entry has gone round that often, the fix
+skill before composing another comment — and the person decides.
+
 **The reason is the artifact.** The run refuses without one (`reason_required`): the close message
 has to carry the sentence the process asks for — *a human should do this task, not the bot,
-because …* — and a silent close is exactly what that rule exists to prevent. The engine composes
-both texts, the close comment and the ticket comment, from the one reason, so the two can never
-disagree.
+because …* — and a silent close is exactly what that rule exists to prevent. The reason is the
+**clause**, not that whole sentence: the engine supplies the formula, and a reason that opens with
+it anyway — *A human should do this task, not the bot, because*, *This task needs to be handled by
+a human rather than a bot, because*, or the Russian equivalent — has the formula cut off before
+composing. The clause is therefore said once in each comment, and a doubled one is impossible by
+construction. The person may write the reason or approve a draft verbatim; a drafted one is shown
+for approval, and the plan the skill shows says whether the clause is the person's own or a draft
+approved as written.
+
+**One run, two languages.** The close comment on the pull request is always English, like the PR
+title. The ticket comment's language is `bratishka.return.commentLanguage`, which defaults to empty
+and then follows `language.pr` ([config.md](config.md)). When the two differ the run takes a second
+reason, `--reason-file-ticket`, in the ticket comment's language: the engine translates nothing, so
+a project with an English pull request and a Russian ticket supplies both clauses, and the plan
+names the language of each comment. A ticket language the engine carries no wrapper sentences for
+falls back to English with the warning `ticket-language-unsupported`.
+
+**The description is the task, not the solution.** The ticket's description never references the
+pull request — no link, no branch name, no "already done in PR" acceptance criterion — because the
+task has to stay the source of truth and a pull request is only ever one attempt at it. An
+instruction about how to continue, such as "finish the existing PR, do not open a new one", is a
+bot request: it belongs in the `/agent` comment ([Requesting a fix](#requesting-a-fix)), never in the
+description.
 
 **Guards come before the write.** A pull request that is not open, not authored by `botLogin`, or a
 testing PR is refused: a testing PR belongs to `/artel-bratishka-cancel-testing-pr`, and a merged
@@ -499,13 +531,17 @@ passing silently.
 **The status is an intent.** `bratishka.return.status` empty resolves `return` from
 [tracker-status.md](tracker-status.md)'s aliases; a value is matched exactly and never falls back. A
 transition that reads like a rollback comes back `confirm`, two matching statuses are
-`needs-decision`, and a done ticket stops so the person decides whether to reopen it.
+`needs-decision`, and a done ticket stops so the person decides whether to reopen it. The skill asks
+which status this hand-back uses, with the configured one as the default, and passes any other
+choice as `--status "<name>"` for that run alone.
 
 **Labels are operations, not a wish.** `bratishka.return.addLabels` (default `["human-only"]`) and
 `bratishka.return.removeLabels` (default `[]` — a host names its own bot label) are resolved against
 the labels the ticket carries: `add` and `remove` hold only what changes something,
 `already_present` and `not_present` hold the no-ops, and empty operations mean the ticket needs no
-label write.
+label write. The same one question covers the labels: the configured lists are the default, and a
+change is passed as `--add-label` / `--remove-label`, so removing the bot's work label is a decision
+about this hand-back rather than an edit of `.artel/config.json`.
 
 **The engine closes; the skill finishes.** The engine holds no tracker client, so with `--yes` it
 closes the pull request and journals the run, and the plan it returns carries the move, the label

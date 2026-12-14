@@ -69,7 +69,9 @@ it prints the plan -- that close comment, the ticket move, the label operations
 and the ticket comment -- and writes nothing. The engine has no tracker client,
 so the move, the labels and the ticket comment are the skill's writes, and the
 close comment carries a marker that lets a run which died between its writes be
-finished instead of refused as a closed pull request.
+finished instead of refused as a closed pull request. The close comment is
+English; the ticket comment follows `bratishka.return.commentLanguage` and takes
+its own reason (`--reason-file-ticket`) when that language differs.
 
 Exit codes are the contract's: `0` success, `1` a user-actionable failure
 (nothing to do, a refusal), `2` a configuration or environment error. Every
@@ -109,8 +111,10 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
                                       [--repo <dir>] [--json]
        bratishka.py delegate-spawn --key <KEY> [--recorded <task-id>] [--spawn <file>]
                                    [--repo <dir>] [--json]
-       bratishka.py return-pr --pr <n> --reason-file <path> [--issue <file>]
-              [--transitions <file>] [--key <KEY>] [--status <name>] [--yes]
+       bratishka.py return-pr --pr <n> --reason-file <path>
+              [--reason-file-ticket <path>] [--issue <file>]
+              [--transitions <file>] [--key <KEY>] [--status <name>]
+              [--add-label <name>] [--remove-label <name>] [--yes]
               [--repo <dir>] [--json]
 """
 import json
@@ -485,13 +489,17 @@ def parse_delegate_spawn(args):
 
 
 def parse_return(args):
-    """`return-pr`'s flags: the pull request, the reason, the gathered facts, `yes`."""
+    """`return-pr`'s flags: the pull request, the reasons, the facts, `yes`."""
     options = {'repo': '.', 'json': False, 'yes': False, 'pr': 0, 'key': '',
                'issue': '', 'transitions': '', 'reason': '', 'reason_file': '',
-               'status': ''}
+               'reason_ticket': '', 'reason_ticket_file': '', 'status': '',
+               'add_labels': [], 'remove_labels': []}
     valued = {'--repo': 'repo', '--key': 'key', '--issue': 'issue',
               '--transitions': 'transitions', '--reason': 'reason',
-              '--reason-file': 'reason_file', '--status': 'status'}
+              '--reason-file': 'reason_file',
+              '--reason-file-ticket': 'reason_ticket_file',
+              '--status': 'status'}
+    repeated = {'--add-label': 'add_labels', '--remove-label': 'remove_labels'}
     i = 0
     while i < len(args):
         arg = args[i]
@@ -500,6 +508,11 @@ def parse_return(args):
             if i >= len(args) or args[i] == '':
                 raise UsageError('missing value for {} <value>'.format(arg))
             options[valued[arg]] = args[i]
+        elif arg in repeated:
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for {} <label>'.format(arg))
+            options[repeated[arg]].append(args[i])
         elif arg == '--json':
             options['json'] = True
         elif arg == '--yes':
@@ -2457,10 +2470,14 @@ def _transitions_of(document, key):
     return document if isinstance(document, list) else []
 
 
-def _return_reason(options):
-    """The person's reason, from `--reason` or the file `--reason-file` names."""
-    text = options.get('reason') or ''
-    path = options.get('reason_file') or ''
+def _return_reason(options, key):
+    """One hand-back reason, from `--<key>` or the file `--<key>-file` names.
+
+    `key` is `reason` for the close comment (`--reason` / `--reason-file`) and
+    `reason_ticket` for the ticket comment (`--reason-file-ticket`).
+    """
+    text = options.get(key) or ''
+    path = options.get(key + '_file') or ''
     if path:
         try:
             text = Path(path).read_text(encoding='utf-8')
@@ -2511,15 +2528,23 @@ def run_return(config, gh, dashboard, options, elapsed):
             return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
 
     try:
-        reason = _return_reason(options)
+        reason = bratishka_return.reason_clause(_return_reason(options, 'reason'))
+        reason_ticket = bratishka_return.reason_clause(
+            _return_reason(options, 'reason_ticket'))
+        language = bratishka_return.ticket_language(config, options['repo'])
+        labels = bratishka_return.label_overrides(options['add_labels'],
+                                                  options['remove_labels'])
     except bratishka_config.ConfigError as exc:
         return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
-    if not reason:
+    if not reason or (language != bratishka_return.PR_LANGUAGE and not reason_ticket):
+        message = ('the hand-back needs its reason -- a human should do this '
+                   'task, not the bot, because ...' if not reason else
+                   'the ticket comment is in {!r}: pass its reason too, as the '
+                   'same clause (--reason-file-ticket <path>)'.format(language))
         print(envelope(False, elapsed(), verb, error={
             'kind': 'reason_required',
-            'message': ('the hand-back needs its reason -- a human should do this '
-                        'task, not the bot, because ...'),
-            'repo': repo, 'number': number, 'key': key}))
+            'message': message,
+            'repo': repo, 'number': number, 'key': key, 'language': language}))
         return 1
 
     active_tasks = None
@@ -2531,7 +2556,9 @@ def run_return(config, gh, dashboard, options, elapsed):
 
     plan = bratishka_return.plan(pr, key, issue, transitions, config, reason,
                                  comments=comments, active_tasks=active_tasks,
-                                 status=options['status'])
+                                 status=options['status'], reason_ticket=reason_ticket,
+                                 language=language, add_labels=labels['add'],
+                                 remove_labels=labels['remove'])
     plan['repo'] = repo
     if plan['outcome'] not in ('ready', 'closed-by-handback'):
         print(envelope(False, elapsed(), verb, error={

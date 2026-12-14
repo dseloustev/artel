@@ -18,6 +18,7 @@ Contract: docs/bratishka-duty.md (`## Returning a task to a human`),
 docs/tracker-status.md (the `return` intent), docs/config.md
 (`bratishka.return`).
 """
+import bratishka_config
 import bratishka_delegate
 import bratishka_rules
 import bratishka_testing
@@ -32,6 +33,99 @@ INTENT = 'return'
 # skill continue; the rest stop with the reason the plan carries.
 OUTCOMES = ('ready', 'closed-by-handback', 'not-open', 'wrong-author',
             'testing-pr', 'bot-working', 'invalid', 'needs-decision')
+# The close comment is English, like the pull request title (docs/config.md: "The
+# PR title is always English"): `bratishka.return.commentLanguage` shapes the
+# ticket comment only.
+PR_LANGUAGE = 'en'
+# The wrapper sentences of the ticket comment, per language. The reason itself is
+# the person's own wording in either language and is never translated here.
+TICKET_SENTENCES = {
+    'en': {
+        'because': 'A human should do this task, not the bot, because:',
+        'closed': "The bot's pull request {url} is closed unmerged; the branch "
+                  "`{head}` stays in place.",
+        'head': 'the bot branch',
+    },
+    'ru': {
+        'because': 'Эту задачу должен выполнить человек, а не бот, потому что:',
+        'closed': 'Pull request бота {url} закрыт без слияния; ветка `{head}` '
+                  'остаётся на месте.',
+        'head': 'ветка бота',
+    },
+}
+# The hand-back formula, in the languages above. A reason is documented as the
+# clause the formula introduces, and this module supplies the formula; a reason
+# that already carries it -- the sentence a person pastes from the discussion --
+# would read it twice, so `reason_clause` cuts it off before composing.
+REASON_FORMULAS = (
+    'a human should do this task, not the bot, because',
+    'this task needs to be handled by a human rather than a bot, because',
+    'эту задачу должен выполнить человек, а не бот, потому что',
+)
+
+
+def reason_clause(reason):
+    """The reason as the clause the wrapper introduces: the formula cut off.
+
+    The reason is the "because" clause, not the whole sentence
+    (docs/bratishka-duty.md, `## Returning a task to a human`). A reason that
+    opens with the formula anyway is accepted and the formula removed, so the
+    duplication is impossible by construction; a reason that is only the formula
+    becomes empty, which the caller refuses with `reason_required`.
+    """
+    text = _text(reason)
+    lowered = text.lower()
+    for formula in REASON_FORMULAS:
+        if lowered.startswith(formula):
+            return text[len(formula):].lstrip(
+                ' \t\r\n:,\u2014-').strip()
+    return text
+
+
+def ticket_language(config, repo):
+    """The language of the ticket comment: `bratishka.return.commentLanguage`.
+
+    Empty, which is the default, means `language.pr` -- the key that already owns
+    tracker comments (docs/config.md). An unsupported language is not refused
+    here: `plan` composes English and says so in `warnings`, because a host's
+    output language is its own choice and no hand-back should stop over it.
+    """
+    block = config.get('return') if isinstance(config, dict) else None
+    block = block if isinstance(block, dict) else {}
+    configured = _text(block.get('commentLanguage'))
+    return configured or bratishka_config.pr_language(repo)
+
+
+def _labels(values, flag):
+    """The labels a flag named, with a blank one refused as `invalid_config`."""
+    cleaned = []
+    for value in values or []:
+        text = _text(value)
+        if not text:
+            raise bratishka_config.ConfigError(
+                'invalid_config', '{} needs a non-empty label'.format(flag))
+        cleaned.append(text)
+    return cleaned
+
+
+def label_overrides(add=None, remove=None):
+    """The label operations this run uses: the flags, or the config's lists.
+
+    `None` for a list keeps `bratishka.return.addLabels` / `removeLabels`, so the
+    skill can ask once and pass only what the person changed. A blank label, or
+    one named in both flags, is `invalid_config` -- the rule the config's own
+    lists already carry.
+    """
+    added = _labels(add, '--add-label')
+    removed = _labels(remove, '--remove-label')
+    both = set(added) & set(removed)
+    if both:
+        raise bratishka_config.ConfigError(
+            'invalid_config',
+            '--add-label and --remove-label both name {}'.format(
+                ', '.join(sorted(both))))
+    return {'add': added or None, 'remove': removed or None}
+
 
 
 def ticket_key(pr, given=''):
@@ -66,19 +160,21 @@ def issue_labels(issue):
     return [item for item in fields.get('labels') or [] if isinstance(item, str)]
 
 
-def label_ops(labels, config):
+def label_ops(labels, config, add=None, remove=None):
     """The label operations the hand-back still has to perform.
 
     `add`/`remove` are only the operations that change something: a label the
     issue already carries is `already_present`, one it never carried is
     `not_present`, and neither is applied. Empty `add` and `remove` mean the
-    labels are already right and the ticket needs no label write.
+    labels are already right and the ticket needs no label write. A list that is
+    not `None` is the run's own choice and replaces the configured one.
     """
     block = config.get('return') if isinstance(config, dict) else None
     block = block if isinstance(block, dict) else {}
     have = set(labels or [])
-    wanted_add = list(block.get('addLabels') or [])
-    wanted_remove = list(block.get('removeLabels') or [])
+    wanted_add = list(block.get('addLabels') or []) if add is None else list(add)
+    wanted_remove = (list(block.get('removeLabels') or [])
+                     if remove is None else list(remove))
     return {
         'add': [label for label in wanted_add if label not in have],
         'remove': [label for label in wanted_remove if label in have],
@@ -119,13 +215,17 @@ def issue_url(issue):
 
 
 def compose_pr_comment(pr, key, issue_url, reason):
-    """The close comment: the sentence the rule asks for, the reason, the marker."""
+    """The close comment: the sentence the rule asks for, the reason, the marker.
+
+    The reason passes through `reason_clause` here as well, so the formula is
+    said once whatever the caller passes.
+    """
     head = _text((pr or {}).get('head')) or 'the pull request branch'
     lines = ['Handed back to a human.',
              '',
-             'A human should do this task, not the bot, because:',
+             TICKET_SENTENCES[PR_LANGUAGE]['because'],
              '',
-             _text(reason),
+             reason_clause(reason),
              '',
              'Closed unmerged. The branch `{}` is left in place, so the bot\'s work '
              'is not lost.'.format(head)]
@@ -135,30 +235,40 @@ def compose_pr_comment(pr, key, issue_url, reason):
     return '\n'.join(lines)
 
 
-def compose_ticket_comment(pr, reason):
-    """The ticket comment: the same reason, anchored to the closed pull request."""
+def compose_ticket_comment(pr, reason, language=PR_LANGUAGE):
+    """The ticket comment: the same clause, in `language`, on the closed PR."""
     url = _text((pr or {}).get('url')) or '#{}'.format((pr or {}).get('number'))
-    head = _text((pr or {}).get('head')) or 'the bot branch'
+    sentences = TICKET_SENTENCES.get(language) or TICKET_SENTENCES[PR_LANGUAGE]
+    head = _text((pr or {}).get('head')) or sentences['head']
     return '\n'.join([
-        'A human should do this task, not the bot, because:',
+        sentences['because'],
         '',
-        _text(reason),
+        reason_clause(reason),
         '',
-        'The bot\'s pull request {} is closed unmerged; the branch `{}` stays in '
-        'place.'.format(url, head),
+        sentences['closed'].format(url=url, head=head),
     ])
 
 
 def plan(pr, key, issue, transitions, config, reason, comments=None,
-         active_tasks=None, status=''):
+         active_tasks=None, status='', reason_ticket='', language='',
+         add_labels=None, remove_labels=None):
     """Decide one hand-back; writes nothing.
 
     `pr` is the normalized pull request, `issue` the gathered `jira_get_issue`
     answer, `transitions` the `jira_get_transitions` answer, `reason` the text the
-    person wrote. `comments` is the pull request's issue comments, read only when
-    it is already closed; `active_tasks` is the dashboard's live-task list, and
-    `None` means the dashboard could not be read, which is a warning and never a
-    silent pass.
+    person wrote for the close comment, and `reason_ticket` the same clause in the
+    ticket comment's language -- empty reuses `reason`, which is right when both
+    comments are English. `comments` is the pull request's issue comments, read
+    only when it is already closed; `active_tasks` is the dashboard's live-task
+    list, and `None` means the dashboard could not be read, which is a warning and
+    never a silent pass.
+
+    `language` is the ticket comment's language, empty meaning
+    `bratishka.return.commentLanguage` and then English. `add_labels` and
+    `remove_labels` are the run's own label choice and replace
+    `bratishka.return.addLabels` / `removeLabels` when they are not `None`.
+    Both reasons are passed through `reason_clause`, so a reason carrying the
+    hand-back formula is never wrapped twice.
 
     `outcome` is the verdict; `ready` and `closed-by-handback` are the only ones
     the skill continues from, and `closed-by-handback` continues only with the
@@ -168,6 +278,11 @@ def plan(pr, key, issue, transitions, config, reason, comments=None,
     """
     config = config if isinstance(config, dict) else {}
     pr = pr if isinstance(pr, dict) else {}
+    block = config.get('return') if isinstance(config.get('return'), dict) else {}
+    ticket = _text(language) or _text(block.get('commentLanguage')) or PR_LANGUAGE
+    unsupported = ticket not in TICKET_SENTENCES
+    if unsupported:
+        ticket = PR_LANGUAGE
     state = _text(pr.get('state')).upper()
     facts = bratishka_delegate.issue_facts(issue) if issue else {
         'summary': '', 'description': '', 'url': '', 'current': '', 'done': False}
@@ -183,6 +298,7 @@ def plan(pr, key, issue, transitions, config, reason, comments=None,
         'key': _text(key),
         'outcome': 'ready',
         'reason': '',
+        'language': {'pr': PR_LANGUAGE, 'ticket': ticket},
         'status': {'from': facts['current'], 'to': ''},
         'move': None,
         'labels': None,
@@ -190,6 +306,8 @@ def plan(pr, key, issue, transitions, config, reason, comments=None,
         'marker': MARKER,
         'warnings': [],
     }
+    if unsupported:
+        result['warnings'].append('ticket-language-unsupported')
 
     if not result['key']:
         result.update(outcome='invalid',
@@ -244,10 +362,12 @@ def plan(pr, key, issue, transitions, config, reason, comments=None,
         current=facts['current'])
 
     result['status']['to'] = _text(result['move'].get('target'))
-    result['labels'] = label_ops(issue_labels(issue), config)
+    result['labels'] = label_ops(issue_labels(issue), config, add_labels, remove_labels)
     result['comments'] = {
-        'pr': compose_pr_comment(pr, result['key'], issue_url(issue), reason),
-        'ticket': compose_ticket_comment(pr, reason),
+        'pr': compose_pr_comment(pr, result['key'], issue_url(issue),
+                                 reason_clause(reason)),
+        'ticket': compose_ticket_comment(pr, reason_clause(reason_ticket) or
+                                         reason_clause(reason), ticket),
     }
     if result['move']['outcome'] == 'needs-decision':
         result.update(outcome='needs-decision', reason=result['move']['reason'])

@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A hand-back chooses its languages and its label operations per run.** The new
+  `bratishka.return.commentLanguage` (`""` by default, meaning `language.pr`; `"en"` | `"ru"`;
+  anything else `invalid_config`) sets the language of the **ticket** comment while the pull
+  request's close comment stays English like the PR title, and `--reason-file-ticket` carries the
+  second clause — so an English pull request and a Russian ticket need no hand-edited comment.
+  `--add-label` / `--remove-label` replace `bratishka.return.addLabels` / `removeLabels` for one
+  run, so dropping the bot's work label is a decision about the hand-back rather than an edit of
+  `.artel/config.json`. The plan names each comment's language and warns
+  `ticket-language-unsupported` when the configured ticket language has no wrapper sentences.
+
+### Fixed
+
+- **A hand-back no longer says its own "because" twice.** The reason is documented and enforced as
+  the clause the hand-back formula introduces — *a human should do this task, not the bot,
+  because* — and the engine cuts the formula off a reason that already carries one, in English or
+  Russian, so a doubled clause is impossible by construction; a reason that is only the formula is
+  refused with `reason_required`.
+
+### Changed
+
+- **A hand-back may start from a drafted reason, and the duty skills propose it.**
+  `/artel-bratishka-return-to-human` no longer forbids drafting: it writes the draft, shows it, and
+  takes an explicit "use it as written" before the clause reaches a file — "never close without a
+  reason" is unchanged, and the report says whether the sentence was the person's own. It also asks
+  once which status and label operations the hand-back uses, with the configured values as the
+  default. `/artel-bratishka-status` and `/artel-bratishka-request-fix` now propose the hand-back
+  instead of another `/agent` round when three rounds only moved the symptom, when the finding is a
+  design decision, or when the requirement has to be clarified first.
+- **The ticket description never references the pull request.** `docs/bratishka-duty.md` states
+  the rule in the hand-back contract and in `## Requesting a fix`, where an instruction such as
+  "finish the existing PR, do not open a new one" belongs: the description stays the task, and a
+  pull request is only one attempt at it.
 ## [0.55.0] - 2026-12-08
 
 ### Added

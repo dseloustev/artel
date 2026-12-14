@@ -6,6 +6,9 @@ argument-hint: "[branch-name]"
 
 # Merge Conflict Resolution
 
+Adapted from ai-plugins plugins/wth (merge-conflict-resolver): the dependency-version rules of
+Phase 3 and the critical rule that forbids taking a side for a version.
+
 Systematically resolve merge conflicts by analyzing both sides of each conflict, understanding
 intent, and intelligently combining changes. Utility procedure — no agent, no ticket context.
 
@@ -76,6 +79,26 @@ before making changes.
    - What was the source branch trying to accomplish?
    - What was the current branch trying to accomplish?
    - Are the changes complementary, overlapping, or contradictory?
+
+### Dependency versions are not a judgement call
+
+A conflict between two versions of the same dependency is decided by a rule, not by reading intent:
+**the newer version wins, never a side wholesale.** Taking `--ours` or `--theirs` over such a hunk
+regresses every package the other side updated, and the regression ships silently.
+
+- Compare the literals position by position, numerically: `1.10` is newer than `1.9`. A
+  pre-release is older than its own release and newer than earlier releases, so `4.7.0-nightly.1`
+  is newer than `4.6.2`.
+- The incoming side newer, the branch side newer, or one newer on each package of the same hunk:
+  take the newer literal in every case, and say in the plan which literals were kept because they
+  were newer.
+- Every version on the incoming side older than the branch's is an **incoming downgrade**: ask,
+  with the three answers — keep the branch's versions, take the downgrade knowingly, or abort. A
+  quietly older package is the defect this rule exists to prevent.
+- A project or toolchain value, a property reference, a range or a wildcard is **not a comparable
+  version**: never newer-wins on those hunks — show both sides and ask.
+- Files that merged cleanly are never inspected by this rule. Say so in the plan, so a
+  clean-merged downgrade is not mistaken for a checked one.
 
 ### Cross-File Analysis
 
@@ -179,6 +202,9 @@ Present the final summary:
   reviews and finalizes.
 - **Prefer HEAD's additions** when a conflict is semantically ambiguous — preserve feature-branch
   work by default.
+- **Never resolve a dependency version by taking a side wholesale** — compare the literals and keep
+  the newer one; an incoming downgrade asks, and a toolchain value, a property or a wildcard is
+  always a question rather than a newer-wins choice.
 - **Port non-conflicting improvements** — if the source branch has logic fixes that apply to code
   the feature branch moved or refactored, bring those across too.
 - **Never hand-merge generated or build-output files.** If the host project has files it

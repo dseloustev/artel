@@ -40,6 +40,15 @@ All notable changes to this project are documented here. The format follows
   the rule in the hand-back contract and in `## Requesting a fix`, where an instruction such as
   "finish the existing PR, do not open a new one" belongs: the description stays the task, and a
   pull request is only one attempt at it.
+- **Two conventions adopted from the sibling plugin family in `ai-plugins`.** `artel-merge-conflicts`
+  now decides a dependency version by rule rather than by reading intent — the newer literal wins,
+  an incoming downgrade asks, and a toolchain value, a property reference, a range or a wildcard is
+  always a question — so `--ours` / `--theirs` can no longer regress a package silently.
+  `artel-pr-description` reads its draft back against the diff before returning it: the diff wins,
+  the content and the section order stay put, nothing is added, and a defect is sent back once as a
+  wording fix. `docs/changelog.md` records both with their sources, marks the hand-back as artel's
+  own with no upstream skill, and names what was considered and not adopted.
+
 ## [0.55.0] - 2026-12-08
 
 ### Added

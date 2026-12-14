@@ -178,6 +178,28 @@ The headings below are illustrative — render them, like the rest of the body, 
 Write the completed PR description to `<specs.dir>/<TICKET_ID>/pr-description.md`. Report a one-line summary of where you wrote it and which structural source you used (style sample vs. fallback template).
 ```
 
+## Second reader: the description against the diff
+
+Adapted from ai-plugins plugins/wth (`create-pull-request`'s description editor): the
+wording-only rule, the fixed section order and the single send-back.
+
+The agent's first pass is a draft. Before the description goes to the caller, re-read
+`<specs.dir>/<TICKET_ID>/pr-description.md` against the diff captured in §3 and check every
+sentence that states a fact: the behaviour that changed, the screens or modules it touches, the QA
+scenarios, the platforms line.
+
+- **The diff wins.** A claim the diff contradicts — a behaviour that changed the other way, a
+  scenario that cannot reach the state it describes, a platform the change cannot affect — is a
+  defect to send back, never a sentence to reword around. A claim the diff does not support is
+  dropped, not softened.
+- **Fix the writing, not the change.** No fact, number, test, QA step or platform is added, no
+  section added, renamed or reordered, and no trail document is cited: the draft's content and the
+  style sample's structure stay as they are.
+- **One send-back.** Re-dispatch `artel-tech-writer` with the defects verbatim — the sentence, what
+  the diff shows instead — and the file path, the same shape as a reviewer's fix list. A defect the
+  second draft still carries is reported to the caller; never loop a third time.
+- **The title is not read here.** `pr-create` composes it, and nothing in this check writes it.
+
 ## Rules
 
 - The skill is an **orchestrator**. It must not write `<specs.dir>/<TICKET_ID>/pr-description.md` itself — only the `artel-tech-writer` agent does.

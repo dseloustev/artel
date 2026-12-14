@@ -2104,3 +2104,21 @@ move to the decision log.
   configurable language for the close comment (the PR title's English rule is the same rule), an
   engine-side translation of the reason (the person's sentence is the artifact), and a
   `--reason-drafted` flag (the approval is recorded in the run's report, not in the payload).
+- **2026-12-14 — Two upstream conventions adopted, none forced.** The re-check of `ai-plugins`
+  found artel's baseline untouched: `plugins/flutter` is still `0.3.0` and `plugins/bratishka`
+  `0.2.0`, both without a commit after their version bump, and nothing in that repository names
+  artel. So no alignment work was owed — which is itself worth recording, because the temptation
+  when reading a busy upstream changelog is to adopt whatever moved. What did move was in
+  `plugins/wth`, and two of its rules closed gaps artel had: `artel-merge-conflicts` now decides a
+  dependency version by rule (newer literal wins, an incoming downgrade asks, and a toolchain
+  value, a property reference, a range or a wildcard is a question, never a newer-wins choice)
+  instead of trusting "prefer HEAD's additions" on a hunk that regresses a package; and
+  `artel-pr-description` gained the second reader `create-pull-request` calls — the draft is read
+  against the diff, the diff wins, the content and section order do not move, nothing is added, and
+  a defect is sent back exactly once. Both are engine-free skill rules, so both are pinned by
+  `tests/test_upstream_alignment_docs.py` rather than by a gate. Deliberately not adopted:
+  `extensions/creating-jira-issue` (a narrower `artel-issue-draft` with English-only templates),
+  `team-review` and its `review-as-*` profiles (team-owned, stack-specific; artel's review surface
+  stays `deep-review` plus the reviewer agent), and `review-resolver` (the duty fix loop and
+  `address-pr-comment` already own it; its re-request-a-review detail is already what
+  `delegate-closeout` does).

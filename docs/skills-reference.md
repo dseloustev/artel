@@ -513,7 +513,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   file is always regenerated, never skipped, because the branch diff is the input and a file
   from earlier in the run is stale by definition. `PHASE_NUM` is parsed for input compatibility
   only; the description always covers the whole branch. The skill gathers all inputs; only the
-  `artel-tech-writer` agent writes the file.
+  `artel-tech-writer` agent writes the file. The agent's draft is then read back against the diff
+  as a second reader: a claim the diff contradicts is sent back once as a wording fix, and the
+  content, the sections and the title stay where the draft put them.
 
 ### pr-create
 
@@ -606,7 +608,10 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 - **Notes:** standalone utility — no agent, no ticket context. Post-resolution check runs
   `verify.commands` (empty → `skipped`, never green). Base branch defaults to the detected
   `origin` default branch, never a hardcoded name; prefers HEAD's additions when a conflict is
-  semantically ambiguous; verifies no conflict markers remain.
+  semantically ambiguous; verifies no conflict markers remain. A dependency version is never
+  resolved by taking a side: the newer literal wins, an incoming downgrade asks, and a toolchain
+  value, a property reference, a range or a wildcard is always a question
+  ([changelog.md](changelog.md) traces where the rule came from).
 
 ### deep-review
 

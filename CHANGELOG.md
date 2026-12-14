@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-14
+
 ### Added
 
 - **A hand-back chooses its languages and its label operations per run.** The new

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-16
+
 ### Added
 
 - **The GitHub workflow rules are now enforced by Artel's PR paths.** A new `scripts/pr_title.py`

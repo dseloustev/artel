@@ -39,6 +39,7 @@ DEFAULTS = {
     'testingPr': {
         'titleTemplate': 'Testing {dd}-{mm}-{yy}',
         'branchTemplate': 'feature/testing-{dd}-{mm}-{yy}',
+        'ticketKey': '',
         'deleteBranchOnCancel': False,
         'bodyFile': '',
     },
@@ -67,6 +68,7 @@ RETURN_LANGUAGES = ('en', 'ru')
 # `auto` derives the prefix from the issue type; `''` keeps the pre-scheme name.
 BRANCH_PREFIXES = ('', 'auto', 'feature', 'bugfix')
 REPO_RE = re.compile(r'[^\s/]+/[^\s/]+')
+TICKET_KEY_RE = re.compile(r'^[A-Z]+-[0-9]+$')
 TEMPLATE_TOKEN_RE = re.compile(r'\{(?:yyyy|yy|dd|mm)\}')
 # Longest token first so `{yyyy}` is never mistaken for `{yy}` plus text.
 _DATE_TOKENS = (
@@ -171,6 +173,13 @@ def _validate(block):
     if not isinstance(block['testingPr']['deleteBranchOnCancel'], bool):
         _refuse('bratishka.testingPr.deleteBranchOnCancel', 'a boolean',
                 block['testingPr']['deleteBranchOnCancel'])
+    _string(block['testingPr']['ticketKey'], 'bratishka.testingPr.ticketKey')
+    ticket_key = block['testingPr']['ticketKey']
+    if ticket_key and TICKET_KEY_RE.fullmatch(ticket_key) is None:
+        raise ConfigError(
+            'invalid_config',
+            'bratishka.testingPr.ticketKey is not a Jira key (e.g. "AW-1"): {!r}'.format(
+                ticket_key))
     _string(block['testingPr']['bodyFile'], 'bratishka.testingPr.bodyFile')
 
     for key in ('startStatus', 'handoffStatus', 'reviewerLogin', 'branchPrefix', 'acField'):
@@ -308,14 +317,68 @@ def match_date(template, value):
         return None
 
 
+def testing_name(config, key, day):
+    """A testing-PR title or branch rendered from `config`, default included.
+
+    With `testingPr.ticketKey` set, the rendered title gains the key as a
+    prefix (`AW-1 Testing 03-11-26`) and the branch gains it after its optional
+    path prefix (`feature/AW-1-testing-03-11-26`), so check-pr-metadata and
+    Jira-keyed preview matching both see a valid task key.
+    """
+    testing = config.get('testingPr') if isinstance(config, dict) else None
+    template = testing.get(key) if isinstance(testing, dict) else None
+    text = render(template or DEFAULTS['testingPr'][key], day)
+    ticket_key = testing.get('ticketKey') if isinstance(testing, dict) else ''
+    if not ticket_key:
+        return text
+    if key == 'titleTemplate':
+        if text.startswith(ticket_key + ' ') or text == ticket_key:
+            return text
+        return '{} {}'.format(ticket_key, text)
+    if '/' in text:
+        prefix, rest = text.split('/', 1)
+        if rest.startswith(ticket_key + '-'):
+            return text
+        return '{}/{}-{}'.format(prefix, ticket_key, rest)
+    if text.startswith(ticket_key + '-'):
+        return text
+    return '{}-{}'.format(ticket_key, text)
+
+
+def _without_ticket_key(config, value, kind):
+    """`value` with the configured testingPr.ticketKey prefix removed, if any."""
+    testing = config.get('testingPr') if isinstance(config, dict) else None
+    ticket_key = testing.get('ticketKey') if isinstance(testing, dict) else ''
+    if not ticket_key or not isinstance(value, str):
+        return value
+    if kind == 'title':
+        prefix = ticket_key + ' '
+        return value[len(prefix):] if value.startswith(prefix) else value
+    if '/' in value:
+        prefix, rest = value.split('/', 1)
+        if rest.startswith(ticket_key + '-'):
+            return prefix + '/' + rest[len(ticket_key) + 1:]
+    if value.startswith(ticket_key + '-'):
+        return value[len(ticket_key) + 1:]
+    return value
+
+
+def match_testing_name(config, template, value, kind):
+    """The date `value` spells under `template`, with the keyed prefix accepted."""
+    found = match_date(template, value)
+    if found is not None:
+        return found
+    return match_date(template, _without_ticket_key(config, value, kind))
+
+
 def testing_date(title, branch, config):
     """The date a testing PR's title or branch spells, title first, or None."""
     testing = config.get('testingPr') if isinstance(config, dict) else None
     if not isinstance(testing, dict):
         return None
-    for template, value in ((testing.get('titleTemplate'), title),
-                            (testing.get('branchTemplate'), branch)):
-        found = match_date(template, value)
+    for template, value, kind in ((testing.get('titleTemplate'), title, 'title'),
+                                  (testing.get('branchTemplate'), branch, 'branch')):
+        found = match_testing_name(config, template, value, kind)
         if found is not None:
             return found
     return None

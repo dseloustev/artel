@@ -232,7 +232,8 @@ checkpoint and the run before anything is staged.
    unstaged, and never committed by the run.
 5. **Commit.** Nothing staged (`git diff --cached --quiet` exits 0 — on the kartoteka path, the
    only changes were images a failed sweep left untracked) → skip the commit and go on to the
-   push. Otherwise: conventional message, always English, subject line only, no trailers.
+   push. Otherwise: conventional message with `<TICKET_ID>` in the subject, always English,
+   subject line only, no trailers, and no `#` anywhere in the message.
 6. **Push.** Only when step 3's verdict was green or `skipped`: a red gate never reaches a push,
    and a host with no `verify.commands` still pushes — the verdict is `skipped`, and the branch
    would otherwise never reach `origin`, which is what checkpoints are for. The arm-time planning
@@ -282,7 +283,8 @@ generated files, the kartoteka path's per-image-extension excludes, and the guar
 that matches nothing. A task commit runs no image sweep and no verify gate — it is not a gate.
 
 **Subject.** `<type>: <TICKET_ID> - <task title>` — conventional, English, subject line only, no
-trailers, and neither a requirement ID nor a task number. The type is what the cycle did: `feat` for
+trailers, neither a requirement ID nor a task number, and no `#` anywhere in the message (no
+`#123` or `(#123)` issue links). The type is what the cycle did: `feat` for
 an iteration task that adds behaviour, `fix` for a fix round, `refactor`, `test`, `docs` or `chore`
 when that is what it did. A fix round names its section: `fix: <TICKET_ID> - review fixes`,
 `- checkpoint verify fixes`.

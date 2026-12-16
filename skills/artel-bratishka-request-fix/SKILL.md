@@ -219,15 +219,22 @@ outdated as far as GitHub is concerned; one that still appears was not fixed. Re
 `path:line`. Do not claim a finding is fixed: the engine reads thread state, never the diff, and
 cannot tell a real fix from a thread a human resolved by hand.
 
-This step is read-only. Never resolve, reply to or edit a thread, and never close the PR on the
-strength of it.
+**Acknowledge fixed and invalid findings (after confirmation).** A disappeared finding the person confirms was fixed gets a 👍🏻 reaction on its root comment; a bot finding the person judges invalid gets a person-written reply in its thread explaining why, with no code change. Never resolve a thread — the human reviewer alone closes it. Compose both through the engine:
+
+```bash
+python3 ${ARTEL_ROOT}/scripts/bratishka.py ack-fix --pr <n> --thumbs-up <indices> \
+  --reply <index>=<reply-file> [--all-authors] --yes --json
+```
+
+The command prints a read-only plan without `--yes` and refuses a merged or closed PR; it writes only reactions and thread replies, never a resolution, and requires the same `--all-authors` flag as `findings`. Without the person's confirmation leave the threads untouched and report the list. This step never resolves, edits or closes a thread or the PR.
 
 ## Hard rules
 
 - NEVER post on a merged or closed PR, and never when an `active` or `queued` coder task already
   works the PR.
-- NEVER post a second comment for the same request, reply inside a review thread, or edit or
-  delete the bot's comment.
+- NEVER post a second comment for the same request, reply inside a review thread except a
+  person-confirmed `ack-fix` reply on an invalid finding, or edit or delete the bot's comment.
+- NEVER resolve a review thread: `ack-fix` only reacts 👍🏻 or replies; the human reviewer resolves.
 - NEVER include secrets, tokens, cookies or customer data in the comment or in the notes.
 - NEVER widen the selection: `--notes` composes from the notes alone, and `--select none` says so.
 - NEVER send `--all-authors` to one of the two engine calls and not the other.
@@ -255,6 +262,7 @@ strength of it.
 | Treating `data.dashboard_online: false` as a failure | Proceed, and say correlation is unavailable |
 | Posting on a PR that closed while you composed | Re-read `state` immediately before posting |
 | Posting a fourth round on a design decision or a requirement the bot cannot settle | Propose `/artel-bratishka-return-to-human` and say which finding and why |
+| Calling a thread resolved after a fix | `ack-fix` only adds 👍🏻 or a confirmed reply; the human reviewer resolves |
 
 The full contract for this flow is `${ARTEL_ROOT}/docs/bratishka-duty.md` (`## Requesting a fix`,
 `## Safety and degradation`).

@@ -92,11 +92,16 @@ Process the confirmed set in the displayed order:
 2. **A `ready` PR — merge it:**
 
    ```bash
-   gh pr merge <n> --repo <repo> --squash
+   title=$(gh pr view <n> --repo <repo> --json title --jq .title)
+   gh pr merge <n> --repo <repo> --squash --subject "$title" --body ""
    ```
 
-   No `--delete-branch`: this path has no branch-deletion flag. Never pass `--merge`,
-   `--rebase` or a branch-deletion flag.
+   The explicit subject keeps the ticket key from the PR title and prevents GitHub's
+   default `(#<n>)` suffix — commit messages must contain no `#` issue links. No
+   `--delete-branch`: this path has no branch-deletion flag. Never pass `--merge`,
+   `--rebase` or a branch-deletion flag. The engine's `merge-plan` blocks a PR with
+   unresolved review threads with the reason `unresolved review threads: <n>`; report
+   that reason and move on, never merge it.
 
 3. **A `needs_update` PR — update, wait once, re-read once:**
 
@@ -124,6 +129,7 @@ code review; re-run `/artel-bratishka-merge-approved` once the builds settle.
 
 - NEVER merge a PR whose QA state is `unknown`: name `bratishka.teams.qa` or `bratishka.qaLogins`
   as the key to add.
+- NEVER merge a PR with unresolved review threads; the engine puts it in `blocked` with the count.
 - NEVER merge a testing PR, a draft PR, a PR with only one of the two approvals, a PR the plan
   does not list, or a PR with an active or queued coder task (`bot_working`).
 - NEVER delete a branch, force-push, or push to the base branch. `gh api -X PUT …/update-branch`
@@ -140,6 +146,8 @@ code review; re-run `/artel-bratishka-merge-approved` once the builds settle.
 | Mistake | Fix |
 | --- | --- |
 | Merging with `--merge` or `--rebase` | `--squash` only |
+| Letting GitHub fill the squash subject (`<title> (#<n>)`) | Pass `--subject "$title" --body ""` so the key stays and no `#` enters the message |
+| Merging a PR with open review threads | It is `blocked` by `merge-plan`; report the reason and move on |
 | Passing `--delete-branch` | This path has no branch deletion |
 | Updating a `BEHIND` branch with `gh pr update-branch` | The REST endpoint; the guard denies the subcommand |
 | Re-checking a `needs_update` PR twice | One re-check, then report the state |

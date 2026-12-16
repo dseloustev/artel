@@ -111,6 +111,13 @@ class TestBuckets(unittest.TestCase):
         self.assertTrue(rules.is_testing_pr(
             pr(1, title='Testing 02.11.26', head='testing/aw-2986-2026-11-02'), CONFIG))
 
+    def test_a_keyed_testing_pr_is_detected(self):
+        config = dict(CONFIG)
+        config['testingPr'] = dict(CONFIG['testingPr'], ticketKey='AW-1')
+        self.assertTrue(rules.is_testing_pr(
+            pr(1, title='AW-1 Testing 03-11-03',
+               head='feature/AW-1-testing-03-11-03'), config))
+
     def test_a_legacy_testing_pr_is_dated_by_created_at(self):
         self.assertEqual(rules.pr_date(pr(1, title='Testing 02.11.26', head='x',
                                           created='2026-11-02T13:50:50Z'), CONFIG),
@@ -147,6 +154,22 @@ class TestMerge(unittest.TestCase):
         out = rules.merge_candidates(
             [pr(1, merge_state='BLOCKED')], self.reviews(1), MEMBERS, CONFIG)
         self.assertEqual([x['number'] for x in out['blocked']], [1])
+
+    def test_an_unresolved_thread_blocks_the_merge(self):
+        threads = {1: [{'resolved': False, 'path': 'a.dart', 'line': 4},
+                       {'resolved': True, 'path': 'b.dart', 'line': 9}]}
+        out = rules.merge_candidates(
+            [pr(1)], self.reviews(1), MEMBERS, CONFIG, threads_by_pr=threads)
+        self.assertEqual(out['ready'], [])
+        self.assertEqual(out['blocked'][0]['number'], 1)
+        self.assertEqual(out['blocked'][0]['unresolved_threads'], 1)
+        self.assertIn('unresolved review threads', out['blocked'][0]['reason'])
+
+    def test_resolved_threads_do_not_block_the_merge(self):
+        threads = {1: [{'resolved': True, 'path': 'a.dart', 'line': 4}]}
+        out = rules.merge_candidates(
+            [pr(1)], self.reviews(1), MEMBERS, CONFIG, threads_by_pr=threads)
+        self.assertEqual([x['number'] for x in out['ready']], [1])
 
     def test_a_qa_only_pr_is_not_a_merge_candidate(self):
         out = rules.merge_candidates([pr(1)], {1: [review('qa', 'APPROVED')]},

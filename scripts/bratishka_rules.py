@@ -214,9 +214,9 @@ def is_testing_pr(pr, config):
     testing = config.get('testingPr')
     if not isinstance(testing, dict):
         return False
-    for template, value in ((testing.get('titleTemplate'), title),
-                            (testing.get('branchTemplate'), head)):
-        if bratishka_config.match_date(template, value) is not None:
+    for template, value, kind in ((testing.get('titleTemplate'), title, 'title'),
+                                  (testing.get('branchTemplate'), head, 'branch')):
+        if bratishka_config.match_testing_name(config, template, value, kind) is not None:
             return True
     return False
 
@@ -286,16 +286,29 @@ def testing_candidates(prs, reviews_by_pr, members, config):
     return candidates
 
 
-def merge_candidates(prs, reviews_by_pr, members, config):
+def merge_candidates(prs, reviews_by_pr, members, config, threads_by_pr=None):
     """Split the fully approved PRs into `ready`, `needs_update` and `blocked`.
 
     A PR needs both a real code review and a real QA approval; `unknown` is
-    never approval. Blocked entries carry a `reason` naming the merge state or
-    the non-`MERGEABLE` field, so the board can report what `gh` says.
+    never approval. An unresolved review thread blocks the merge: the review
+    protocol closes every mandatory thread before a reviewer approves, so a
+    thread still open at merge time is a reason to hand the PR back, not to
+    merge it. Blocked entries carry a `reason` naming the merge state, the
+    non-`MERGEABLE` field or the open threads, so the board can report what
+    `gh` says.
     """
+    threads_by_pr = threads_by_pr if isinstance(threads_by_pr, dict) else {}
     groups = {'ready': [], 'needs_update': [], 'blocked': []}
     for pr, item in _classified(prs, reviews_by_pr, members, config):
         if not (item['code_reviewed'] and item['qa_approved']):
+            continue
+        threads = threads_by_pr.get(pr.get('number')) or []
+        unresolved = [thread for thread in threads
+                      if isinstance(thread, dict) and not thread.get('resolved')]
+        if unresolved:
+            item = dict(item, reason='unresolved review threads: {}'.format(
+                len(unresolved)), unresolved_threads=len(unresolved))
+            groups['blocked'].append(item)
             continue
         group, reason = _merge_verdict(pr)
         if reason:

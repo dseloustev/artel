@@ -18,6 +18,7 @@ Contract: docs/bratishka-duty.md (`## Delegating a ticket`), docs/tracker-status
 import re
 
 import bratishka_testing
+import pr_title
 
 # The outcome vocabulary; the report renders one row per requested key.
 OUTCOMES = ('ready', 'invalid', 'needs-decision', 'blocked', 'rejected',
@@ -31,9 +32,9 @@ ROLLBACK_WORDS = ('вернуть', 'назад', 'открыть заново')
 # The one branch scheme: `<prefix>/<KEY>-<slug>[-v<N>]` -- docs/bratishka-duty.md.
 BRANCH_RE = re.compile(
     r'^(?:(?P<prefix>feature|bugfix)/)?'
-    r'(?P<key>[A-Z][A-Z0-9]*-\d+)-'
+    r'(?P<key>[A-Z]+-\d+)-'
     r'(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)$')
-TAIL_RE = re.compile(r'^(?P<key>[A-Z][A-Z0-9]*-\d+)-(?P<rest>.+)$')
+TAIL_RE = re.compile(r'^(?P<key>[A-Z]+-\d+)-(?P<rest>.+)$')
 ATTEMPT_RE = re.compile(r'^v(?P<number>[2-9]|[1-9][0-9]+)$')
 VERSION_RE = re.compile(r'^v\d+$')
 # The 8-hex task marker the bot appends to a branch it cannot rename away.
@@ -76,10 +77,14 @@ Constraints
   root cause cannot be fixed in this change, describe it in the pull request with the
   evidence, the reason it cannot be fixed here, and the follow-up; label the shipped change a
   mitigation.
-- Create the branch `{branch}` and open the pull request with the title `{title}`.
+- Create the branch `{branch}` and open the pull request with the title `{title}`. Open it as a
+  draft while you work and mark it ready for review when the work is complete.
 {rule_lines}{branch_rule}- Fill the pull-request description from the repository's own template, in {language}: keep its
   headings, order and checklists, and replace every placeholder with real content.
-{reviewer_line}- Do not put anyone in the assignees — not on the pull request and not on the ticket.
+{reviewer_line}- Write commit messages that include `{key}` and never contain `#` (no issue links such as `#123`).
+- Never leave `FIXME` comments: resolve them before pushing or describe the deferred work in the
+  pull request and ticket.
+- Do not put anyone in the assignees — not on the pull request and not on the ticket.
 - Follow the repository's `AGENTS.md` and its documented conventions.
 - Keep the change scoped to this ticket; no drive-by refactors.
 - Run the repository's documented verification commands before pushing.
@@ -372,7 +377,8 @@ def _reviewer_line(reviewer):
     """The reviewer bullet one prompt carries, or `''` when nobody is configured."""
     if not reviewer:
         return ''
-    return '- Request {} as the reviewer on the pull request.\n'.format(reviewer)
+    return ('- Request {} as the reviewer on the pull request. '
+            'Re-request their review after later updates.\n'.format(reviewer))
 
 
 def prompt_values(facts, key, repo, base_ref, branch, title, reviewer, language,
@@ -499,7 +505,10 @@ def _branch_gap(pr, expected_branch):
             head, expected_branch), ''
     expected_title = title_from_branch(head)
     title = str(pr.get('title') or '')
-    return True, '', (expected_title if title != expected_title else '')
+    if title != expected_title or pr_title.check(title):
+        expected_errors = pr_title.check(expected_title)
+        return True, '', (expected_title if not expected_errors else '')
+    return True, '', ''
 
 
 # A Markdown heading in a pull-request body or a repository template.
@@ -591,6 +600,8 @@ def closeout(key, task, pr, expect_reviewer='', expected_branch='', template=Non
     if pr is None:
         gaps.append('no pull request was opened')
     else:
+        if pr.get('draft'):
+            gaps.append('the pull request is a draft')
         body = str(pr.get('body') or '')
         if not body.strip():
             gaps.append('the pull-request body is empty')
@@ -666,6 +677,11 @@ def plan(config, keys, issues, transitions, day, repo='', language='en', gate=No
     rows = []
     spawn_calls = []
     for key in keys:
+        if not pr_title.key_ok(key):
+            rows.append(batch_row(
+                key, 'invalid',
+                reason='the key is not a Jira key the PR-title check accepts: {!r}'.format(key)))
+            continue
         issue = (issues or {}).get(key)
         outcome = issue_outcome(issue)
         if outcome == 'invalid':

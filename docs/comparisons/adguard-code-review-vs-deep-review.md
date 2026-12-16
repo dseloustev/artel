@@ -191,8 +191,8 @@ From the v0.2.0 plugin:
 - **Three-mode dispatch** (`report_findings`/`code_review` tool sniffing) — coupled to their
   runner's tool names; artel's orchestrator/agent split is cleaner.
 - **23 corporate language packs** — AdGuard-specific authority; artel is multi-host by design.
-- **PR posting** — artel is deliberately read-only on the VCS host; `address-pr-comment` and
-  `pr-create` own that surface.
+- **PR posting** — artel's review skills stay read-only on the VCS host; `pr-create` and the
+  confirmation-gated `ack-fix` acknowledgement own that surface.
 - **Self-contained single-file design** — artel's skill/agent/contract split is what makes
   forecasting and fix application possible.
 - **Confidence scoring** — AdGuard rejects it; do not reintroduce it.

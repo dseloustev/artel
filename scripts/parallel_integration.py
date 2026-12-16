@@ -1256,6 +1256,9 @@ def _subject(value, transaction):
     if transaction['transaction_id'] in value:
         _fail(kind, 'the subject carries the transaction id; recovery metadata never enters '
                     'the message')
+    if '#' in value:
+        _fail(kind, 'the subject carries a `#` issue reference; commit messages must not '
+                    'link issues with `#`')
     return value
 
 

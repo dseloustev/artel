@@ -115,6 +115,24 @@ class LocalCase(RepoFixture, unittest.TestCase):
                     'master..feature/testing-03-11-26')
         self.assertEqual(count.strip(), '2')
 
+    def test_merge_commit_messages_carry_no_hash_link(self):
+        gh, out = self.build(['f1', 'f3'])
+        self.assertEqual(out['conflicts'], [])
+        subjects = git(self.remote, 'log', '--first-parent', '--format=%s',
+                       'master..feature/testing-03-11-26').splitlines()
+        self.assertTrue(subjects)
+        self.assertFalse([s for s in subjects if '#' in s], subjects)
+
+    def test_a_keyed_source_title_puts_the_key_in_the_merge_subject(self):
+        gh = FakeGh()
+        tasks = [{'number': 1, 'head': 'f1', 'title': 'AW-1: add export'}]
+        bratishka.local_build(
+            str(self.work), str(self.root / 'wt-key'), 'feature/testing-03-11-28',
+            'master', tasks, 'body', gh)
+        subject = git(self.remote, 'log', '--first-parent', '--format=%s', '-1',
+                      'feature/testing-03-11-28').strip()
+        self.assertEqual(subject, 'Merge AW-1 PR 1 (f1)')
+
     def test_a_hand_written_commit_on_the_branch_is_reported(self):
         git(self.work, 'fetch', 'origin')
         git(self.work, 'switch', '-c', 'scratch', 'origin/master')

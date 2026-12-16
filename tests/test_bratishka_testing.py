@@ -315,6 +315,16 @@ class TestPlanExclusions(unittest.TestCase):
         self.assertIn('Set the app language to Spanish.', task['notes'])
         self.assertEqual(task['platforms'], 'Android, iOS, macOS')
 
+    def test_a_configured_ticket_key_prefixes_title_and_branch(self):
+        config = dict(PLAN_CONFIG)
+        config['testingPr'] = dict(cfg.DEFAULTS['testingPr'], ticketKey='AW-1')
+        data = testing.plan(config, PlanGh([pr_record(1)], {1: [DEV]}),
+                            day=date(2026, 11, 3))
+        self.assertEqual(data['title'], 'AW-1 Testing 03-11-26')
+        self.assertEqual(data['branch'], 'feature/AW-1-testing-03-11-26')
+        self.assertIn('AW-1 Testing 03-11-26', data['prompt'])
+        self.assertIn('feature/AW-1-testing-03-11-26', data['prompt'])
+
     def test_a_dropped_pr_carries_its_url_and_title(self):
         data = self.plan(PlanGh([pr_record(2)], {2: []}))
         self.assertEqual(data['excluded'][0]['number'], 2)

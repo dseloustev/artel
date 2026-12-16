@@ -41,11 +41,11 @@ def review_thread(**overrides):
         'path': 'a.dart', 'line': None, 'startLine': None, 'originalLine': 4,
         'diffSide': 'RIGHT',
         'comments': {'nodes': [
-            {'author': {'login': 'bratishka-bot'}, 'body': 'fix this',
-             'createdAt': 't1', 'url': 'u1',
+            {'id': 'C_1', 'databaseId': 101, 'author': {'login': 'bratishka-bot'},
+             'body': 'fix this', 'createdAt': 't1', 'url': 'u1',
              'diffHunk': '@@ -2,3 +2,3 @@\n a\n-b\n+c'},
-            {'author': {'login': 'reviewer'}, 'body': 'not like that',
-             'createdAt': 't2', 'url': 'u2',
+            {'id': 'C_2', 'databaseId': 102, 'author': {'login': 'reviewer'},
+             'body': 'not like that', 'createdAt': 't2', 'url': 'u2',
              'diffHunk': '@@ -2,3 +2,3 @@\n a\n-b\n+c'},
         ]},
     }
@@ -117,13 +117,15 @@ class TestReads(unittest.TestCase):
         self.assertEqual([c['author'] for c in thread['comments']],
                          ['bratishka-bot', 'reviewer'])
         self.assertEqual(thread['comments'][1]['body'], 'not like that')
+        self.assertEqual(thread['comments'][0]['id'], 'C_1')
+        self.assertEqual(thread['comments'][0]['database_id'], 101)
 
     def test_review_threads_ask_for_the_anchor_context(self):
         gh, fake = client([('graphql', json.dumps(review_threads_page([])))])
         gh.review_threads('o/r', 7)
         sent = ' '.join(fake.calls[0])
         for field in ('isOutdated', 'originalLine', 'diffHunk', 'pageInfo',
-                      'endCursor', 'url'):
+                      'endCursor', 'url', 'databaseId'):
             self.assertIn(field, sent, field)
         self.assertNotIn('after=', sent)
 
@@ -185,6 +187,46 @@ class TestWrites(unittest.TestCase):
         self.assertIn('--squash', fake.calls[0])
         self.assertNotIn('--delete-branch', fake.calls[0])
 
+    def test_merge_sets_the_subject_and_body(self):
+        gh, fake = client([('merge', '')])
+        gh.merge_pr('o/r', 7, subject='AW-1 Add CSV export', body='')
+        self.assertIn('--subject', fake.calls[0])
+        self.assertEqual(fake.calls[0][fake.calls[0].index('--subject') + 1],
+                         'AW-1 Add CSV export')
+        self.assertIn('--body', fake.calls[0])
+        self.assertEqual(fake.calls[0][fake.calls[0].index('--body') + 1], '')
+
+    def test_ready_pr(self):
+        gh, fake = client([('ready', '')])
+        gh.ready_pr('o/r', 7)
+        self.assertEqual(fake.calls[0][:3], ['pr', 'ready', '7'])
+        self.assertIn('--repo', fake.calls[0])
+
+    def test_request_reviewers(self):
+        gh, fake = client([('api', '')])
+        gh.request_reviewers('o/r', 7, reviewers=['octocat'], teams=['devs'])
+        call = fake.calls[0]
+        self.assertIn('POST', call)
+        self.assertTrue(any('requested_reviewers' in arg for arg in call))
+        self.assertIn('reviewers[]=octocat', call)
+        self.assertIn('team_reviewers[]=devs', call)
+
+    def test_react_review_comment(self):
+        gh, fake = client([('api', '')])
+        gh.react_review_comment('o/r', 101)
+        call = fake.calls[0]
+        self.assertIn('POST', call)
+        self.assertTrue(any('/pulls/comments/101/reactions' in arg for arg in call))
+        self.assertIn('content=+1', call)
+
+    def test_reply_review_comment(self):
+        gh, fake = client([('api', '')])
+        gh.reply_review_comment('o/r', 7, 101, '/tmp/reply.md')
+        call = fake.calls[0]
+        self.assertIn('POST', call)
+        self.assertTrue(any('/pulls/7/comments/101/replies' in arg for arg in call))
+        self.assertIn('body=@/tmp/reply.md', call)
+
     def test_update_branch(self):
         gh, fake = client([('api', '')])
         gh.update_branch('o/r', 7)
@@ -198,3 +240,8 @@ class TestWrites(unittest.TestCase):
                            'Testing 01-11-26', '/tmp/body.md', assignee='me')
         self.assertIn('--assignee', fake.calls[0])
         self.assertEqual(url, 'https://github.com/o/r/pull/9')
+
+    def test_create_pr_can_open_a_draft(self):
+        gh, fake = client([('create', 'https://github.com/o/r/pull/9')])
+        gh.create_pr('o/r', 'master', 'feature/AW-1-x', 'AW-1 x', draft=True)
+        self.assertIn('--draft', fake.calls[0])

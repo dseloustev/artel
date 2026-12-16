@@ -2122,3 +2122,25 @@ move to the decision log.
   stays `deep-review` plus the reviewer agent), and `review-resolver` (the duty fix loop and
   `address-pr-comment` already own it; its re-request-a-review detail is already what
   `delegate-closeout` does).
+- **2026-12-16 — The GitHub workflow rules became engine-checked where they can be.** The Notion
+  "Правила работы с GH" document adds organisation-wide GitHub constraints that Artel's PR paths
+  now follow. **Titles and commits:** `scripts/pr_title.py` mirrors `check-pr-metadata`'s two
+  patterns plus its ASCII-only rule; `artel-pr-create` composes and checks through it, never falls
+  back to the raw branch name, and `bratishka_delegate.closeout` treats a title failing the check
+  as a mechanical `title_fix`. Merge messages carry an explicit `--subject`/empty `--body` — GitHub's
+  default squash form appends `(#<n>)`, which is both a `#` issue link and a lost key — and the
+  testing branch's merge commits drop their `#` (keeping the source key when its title has one).
+  Commit subjects keep the ticket key, never contain `#`, and `parallel_integration._subject`
+  refuses a `#`. **Review protocol:** `ack-fix` adds 👍🏻 reactions to confirmed-fixed findings and
+  posts person-written replies in a thread for invalid bot comments, while resolve stays
+  human-only; `merge-plan` reads review threads and puts a PR with any unresolved thread in
+  `blocked`; `gh` learns `ready_pr` and `request_reviewers`/`requested_reviewers`, and `pr-create`
+  plus `delegate-closeout` promote a finished Draft and re-request the configured reviewer.
+  **Testing PR:** `testingPr.ticketKey` is the configured, real Jira key the testing title/branch
+  can carry so `check-pr-metadata` passes; with it unset the title stays the bare date template
+  and a rejection is reported. **Rules kept as host config rather than literals:** `vcs.reviewers`
+  (empty by default), `vcs.commitEmailPattern` (empty = no check), `FIXME` and `#`-free commit
+  hygiene in the implementer/reviewer/delegate prompts. The Flutter tag/release rules stay host
+  conventions, not engine literals. Deliberately **not** changed: threading resolution stays a
+  human click; the `address-pr-comment` skill stays read-only until approval, with only the
+  post-approval acknowledgement writing a reaction or a confirmed reply.

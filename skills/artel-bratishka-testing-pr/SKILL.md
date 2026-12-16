@@ -153,17 +153,24 @@ Report its `number`, `title`, `url`, head branch and head SHA from this read.
 
 ## 4. Keep the metadata fixed
 
-- The title and the branch are exactly the engine's rendered values from `testingPr.titleTemplate`
-  and `testingPr.branchTemplate`. Nothing is added in front of them: no ticket key, no repository
-  name, no date-format change.
+- The title and the branch are exactly the engine's rendered values from `testingPr.titleTemplate`,
+  `testingPr.branchTemplate` and the optional `testingPr.ticketKey`. Nothing else is added in front
+  of them: no other ticket key, no repository name, no date-format change. With `ticketKey` set the
+  rendered title starts with that key (`AW-1 Testing 03-11-26`) and the branch carries it after its
+  path prefix (`feature/AW-1-testing-03-11-26`).
 - A repository whose metadata check requires a ticket-key prefix rejects a bare `Testing …` title.
-  On this PR that check is **cosmetic**: the testing PR is never merged, so it blocks nothing.
-  Report the rejected check and keep the title. Never rename the PR to make a check pass, and never
-  rebuild it under another name.
+  Set `bratishka.testingPr.ticketKey` to a real Jira key in `.artel/config.json` to make the title
+  and branch pass `check-pr-metadata`; with the key unset the check is **cosmetic** here because the
+  testing PR is never merged. Report the rejected check and keep the title. Never rename the PR to
+  make a check pass, and never rebuild it under another name.
+- `Branch up-to-date check` is an aggregator: it stays pending until the other checks finish and
+  reports the same failures. Never re-run it manually; name the concrete failed workflow checks in
+  the report.
 - When a rejected check actually blocks the duty, say so and let the person and the repository's
   owners decide. It is never a licence to change the title.
 - Never create an empty commit, a reformat, or a "re-run checks" commit to retrigger CI. A re-run
-  goes through `gh run rerun <run-id>`; when that is not possible, report the failing check as-is.
+  of a concrete failed workflow goes through `gh run rerun <run-id>`; when that is not possible,
+  report the failing check as-is.
 
 ## 5. Leave everything else untouched
 
@@ -187,8 +194,8 @@ to a call in this run. Anything that no call backs is reported as unknown.
 ## Hard rules
 
 - NEVER let a bot task create the testing PR: the engine opens it, with the planned title.
-- NEVER add a ticket key, a repository name or any other prefix to the title or branch, and never
-  change the date format.
+- NEVER add a ticket key beyond the configured `bratishka.testingPr.ticketKey`, add a repository
+  name or any other prefix to the title or branch, or change the date format.
 - NEVER rename, rebuild or re-open the testing PR to satisfy a check: report the rejected check and
   keep the metadata.
 - NEVER create a second testing PR: one per day, and today's title, branch or PR ends the run.

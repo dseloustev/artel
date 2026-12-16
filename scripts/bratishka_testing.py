@@ -332,8 +332,8 @@ def build_prompt(tasks, config, day, base_ref, run_id, repo=None):
     config = _config(config)
     tasks = [task for task in tasks or [] if isinstance(task, dict)]
     stamp = day.isoformat()
-    title = bratishka_config.render(_template(config, 'titleTemplate'), day)
-    branch = bratishka_config.render(_template(config, 'branchTemplate'), day)
+    title = bratishka_config.testing_name(config, 'titleTemplate', day)
+    branch = bratishka_config.testing_name(config, 'branchTemplate', day)
     repo = repo or config.get('repo') or ''
     repo_line = ('Repository: `{}`'.format(repo) if repo
                  else "Repository: this checkout's origin")
@@ -420,8 +420,8 @@ def build_fallback(tasks, config, day, base_ref, base_sha, repo='', title='', br
     config = _config(config)
     tasks = [task for task in tasks or [] if isinstance(task, dict)]
     repo = repo or config.get('repo') or ''
-    branch = branch or bratishka_config.render(_template(config, 'branchTemplate'), day)
-    title = title or bratishka_config.render(_template(config, 'titleTemplate'), day)
+    branch = branch or bratishka_config.testing_name(config, 'branchTemplate', day)
+    title = title or bratishka_config.testing_name(config, 'titleTemplate', day)
     base_sha = base_sha or 'the current tip of `origin/{}`'.format(base_ref)
     repo_line = ('Repository: `{}`'.format(repo) if repo
                  else "Repository: this checkout's origin")
@@ -571,8 +571,8 @@ def plan(config, gh, include=None, exclude=None, day=None):
         'qa_team_unreadable': qa_team_unreadable,
         'base_ref': base_ref,
         'base_sha': gh.base_sha(repo, base_ref) or '',
-        'title': bratishka_config.render(_template(config, 'titleTemplate'), day),
-        'branch': bratishka_config.render(_template(config, 'branchTemplate'), day),
+        'title': bratishka_config.testing_name(config, 'titleTemplate', day),
+        'branch': bratishka_config.testing_name(config, 'branchTemplate', day),
         'prompt': build_prompt(tasks, config, day, base_ref, run_id, repo=repo),
         'run_id': run_id,
     }

@@ -96,9 +96,13 @@ whose approval was dismissed has `DISMISSED`. Counting approval events would get
   reads states instead of counting events.
 - **`unknown` is not approved.** When the team cannot be read and no fallback login matches, the
   verdict is `unknown`; the read skills print the key to add and the merge skill refuses.
+- **Unresolved threads block the merge.** A reviewer approves only when no mandatory review thread
+  is open; `merge-plan` therefore reads every candidate's review threads and puts a PR with any
+  unresolved thread in `blocked` with reason `unresolved review threads: <n>`. Resolving stays a
+  human action: the engine never resolves a thread.
 
 Approval answers "did the right person sign off". It does not answer "can this merge" — that is
-`mergeStateStatus` ([Merging](#merging)).
+`mergeStateStatus` plus the unresolved-thread gate ([Merging](#merging)).
 
 ## Queue and board
 
@@ -141,13 +145,17 @@ individual source PRs; the bundle is closed unmerged by the next duty reviewer.
 **Creation is strict. Detection is broad.** `/artel-bratishka-testing-pr` creates the PR with
 `testingPr.titleTemplate` — by default `Testing {dd}-{mm}-{yy}` — and
 `testingPr.branchTemplate` — by default `feature/testing-{dd}-{mm}-{yy}` — rendered with the
-current local date. The tokens are `{dd}`, `{mm}`, `{yy}` (two-digit year) and `{yyyy}`. A PR
-from before the rule, such as a `Testing 02.11.26` title on a `testing/…` branch, still must be
-found and cancelled, so detection accepts a title matching the template, any title starting with
-`Testing `, or any branch containing `testing`; when the name carries no parseable date, the
-engine falls back to `created_at`. `--delete-branch` is the only way a cancel removes the branch,
-and `testingPr.deleteBranchOnCancel` (default `false`) is the configured default for the same
-choice. `/artel-bratishka-cancel-testing-pr` never touches today's PR.
+current local date. The tokens are `{dd}`, `{mm}`, `{yy}` (two-digit year) and `{yyyy}`. When
+`testingPr.ticketKey` (`^[A-Z]+-[0-9]+$`) is set, the rendered title is prefixed with that key
+(`AW-1 Testing 03-11-26`) and the branch carries it after its path prefix
+(`feature/AW-1-testing-03-11-26`), so `check-pr-metadata` and Jira-keyed preview matching pass
+without inventing a key. A PR from before the rule, such as a `Testing 02.11.26` title on a
+`testing/…` branch, still must be found and cancelled, so detection accepts a title matching the
+template (with or without the configured key prefix), any title starting with `Testing `, or any
+branch containing `testing`; when the name carries no parseable date, the engine falls back to
+`created_at`. `--delete-branch` is the only way a cancel removes the branch, and
+`testingPr.deleteBranchOnCancel` (default `false`) is the configured default for the same choice.
+`/artel-bratishka-cancel-testing-pr` never touches today's PR.
 
 **The engine opens it.** `/artel-bratishka-testing-pr` builds today's branch in a throwaway
 worktree under `.artel/run/bratishka/` — never in the working checkout — merges the source heads
@@ -201,10 +209,12 @@ title while a metadata check demands a key. The one exception is the `no_git` fa
 delegates the branch build alone; the skill still opens the PR with the fixed title.
 
 **A rejected metadata check is reported, never renamed.** A repository whose metadata check
-requires a ticket-key prefix rejects a bare `Testing …` title. On this PR the check is cosmetic —
-the testing PR is never merged — so the title stays and the rejection is named in the report. The
-title and the branch are never changed to satisfy a check; a check that genuinely blocks the duty
-is a decision for the person and the repository's owners.
+requires a ticket-key prefix rejects a bare `Testing …` title. Configure
+`bratishka.testingPr.ticketKey` on such a repository so the rendered title and branch carry a real
+key; with the key unset the check is cosmetic — the testing PR is never merged — so the title stays
+and the rejection is named in the report. The title and the branch are never changed at report time
+to satisfy a check; a check that genuinely blocks the duty is a decision for the person and the
+repository's owners.
 
 Source PRs with failing CI are **not** excluded — the observed runs bundled them and named the
 failures. The PR is never merged, the base branch is never pushed to, and source PRs are never
@@ -349,7 +359,16 @@ task report. Never include secrets in a fix comment and never edit the bot's own
 When the task is terminal, the same `findings` read closes the loop: a selected finding absent
 from the fresh list is resolved or outdated as far as GitHub is concerned, and one still present
 was not fixed. The engine reports thread state, never the diff — it cannot tell a real fix from a
-thread a human resolved — and it never resolves, replies to or edits a thread itself.
+thread a human resolved.
+
+**Acknowledging a finding is not resolving it.** The review protocol asks the executor to mark a
+fixed finding with a 👍🏻 reaction on its root comment, and — only when a bot comment is invalid —
+to reply in the same thread explaining why without changing code. `ack-fix` implements exactly
+those two writes after the person confirms the selection: `--thumbs-up <indices>` adds the
+reaction, `--reply <index>=<file>` posts a person-written reply in the thread, it refuses a merged
+or closed PR, prints a read-only plan without `--yes`, and never calls a resolve mutation or edits
+a thread. The human reviewer alone clicks Resolve conversation; a bot comment is closed by the
+first human reviewer who checks the PR.
 
 ## Merging
 
@@ -367,8 +386,13 @@ failure shows as `BLOCKED`.
 - `BLOCKED` or `DIRTY` → report the PR with the reason `gh` gives and move on. `BLOCKED` is
   re-checked only after an update; there is no unbounded wait, and `DIRTY` (a conflict) is handed
   back to a human.
-- Merge with `gh pr merge --squash`. Do not delete the branch by default — this path has no
-  branch-deletion flag.
+- Merge with `gh pr merge --squash --subject "$title" --body ""`, reading `title` from
+  `gh pr view <n> --json title --jq .title`. The explicit subject keeps the ticket key from the PR
+  title and prevents GitHub's default `(#<n>)` suffix — commit messages never carry `#` issue
+  links. Do not delete the branch by default — this path has no branch-deletion flag.
+- A PR with unresolved review threads is `blocked` by `merge-plan` (`unresolved review threads:
+  <n>`); report the reason and move on. `Branch up-to-date check` is an aggregator check — never
+  re-run it manually; report the concrete failed workflow checks instead.
 - One PR at a time. After each merge, re-read the queue: the base moved and a `BEHIND` state may
   have appeared on the next PR.
 - After a merge, do not wait for its post-merge builds. Report the merged PRs and hand back: the
@@ -407,10 +431,12 @@ it lands: find its pull request, request the reviewer, read the result, move the
 
 **The prompt is the task's only instruction.** It is composed per issue, self-contained, and
 carries the issue verbatim, the root-cause constraint, the branch and title to use, the
-repository's own pull-request template and the output language, and — only when
-`delegate.reviewerLogin` is set — the reviewer login. `spawn_task` has **no** reviewer parameter:
-the login travels in the prompt and is applied with `gh pr edit --add-reviewer`. Empty means no
-reviewer is requested and no login is ever resolved with `gh api user`.
+repository's own pull-request template and the output language, the draft-to-ready and commit
+hygiene rules (the branch title's key in commit messages, no `#` issue links, no `FIXME` comments),
+and — only when `delegate.reviewerLogin` is set — the reviewer login. `spawn_task` has **no**
+reviewer parameter: the login travels in the prompt and is applied with `requested_reviewers` /
+`gh pr edit --add-reviewer`. Empty means no reviewer is requested and no login is ever resolved
+with `gh api user`.
 
 **Acceptance criteria come from the issue, or not at all.** `delegate.acField` names the tracker
 field that holds them; with it unset, the description's `## AC` / `## Acceptance criteria` section
@@ -441,20 +467,24 @@ by default) picks the prefix; `""` opts out and keeps the `KEY-slug` name. The e
 name, the bot numbers the attempt, and `delegate-closeout --branch` checks the result: a head
 outside the scheme, or one carrying another slug, is `needs-decision` and is **never** sent back —
 `continue_task` inherits the branch, so there is nothing a resend could fix. The title is
-mechanical (`title_fix`) and is corrected with `gh pr edit --title`.
+mechanical (`title_fix`, checked against `pr_title.py` for the Jira pattern and ASCII-only rule)
+and is corrected with `gh pr edit --title`.
 
 **`idempotency_key` is per issue** (`<KEY>:agent`), because it is active-scoped per API client: one
 key shared by two issues would collapse them into a single task. A deliberate second run of a
 finished issue appends the date.
 
 **The close-out sends work back.** `delegate-closeout --reviewer <login>` reports `gaps` — no pull
-request, an empty body, and the configured login missing from `pr.json`'s `reviewers` list (the
-logins the skill read with `gh pr view --json reviewRequests`). An unconfigured reviewer produces no
-gap and no `gh api user` call: `delegate.reviewerLogin` is the only source, and empty means nobody
-was asked for. `send_back` follows the gaps. The skill then calls
-`continue_task(task_id, prompt)` with the gap verbatim, so the same branch and pull request update.
-A task whose completion gate stayed red **with** a pull request is `completed` with `gate_failed`
-set: the pull request is the artifact and the gate is a separate finding.
+request, a draft pull request, an empty body, and the configured login missing from `pr.json`'s
+`reviewers` list (the logins the skill read with `gh pr view --json reviewRequests`). An unconfigured
+reviewer produces no gap and no `gh api user` call: `delegate.reviewerLogin` is the only source,
+and empty means nobody was asked for. Before a task's PR is judged, the skill marks a finished draft
+PR ready with `gh pr ready` and verifies `isDraft` is false; after a send-back lands it re-requests
+the configured reviewer through `POST repos/<repo>/pulls/<n>/requested_reviewers`. `send_back`
+follows the gaps. The skill then calls `continue_task(task_id, prompt)` with the gap verbatim, so
+the same branch and pull request update. A task whose completion gate stayed red **with** a pull
+request is `completed` with `gate_failed` set: the pull request is the artifact and the gate is a
+separate finding.
 
 **The body is checked against the repository, not against a prose ideal.** The skill reads the
 target repository's pull-request template — `.github/PULL_REQUEST_TEMPLATE.md`, its directory
@@ -560,7 +590,8 @@ the ticket writes alone.
 ## Safety and degradation
 
 - **`--yes` is never the default.** Every destructive step — closing PRs, posting a fix comment,
-  merging, building the branch, handing a task back — shows its plan and asks once. `--yes` exists
+  acknowledging threads, merging, building the branch, handing a task back — shows its plan and
+  asks once. `--yes` exists
   for automation and is an explicit opt-in; `--dry-run` prints the plan and stops.
 - **No force-push, ever.** No push to the base branch. The testing PR is never merged. A source PR
   is never edited or force-updated, and the one skill that closes one — the hand-back — closes it

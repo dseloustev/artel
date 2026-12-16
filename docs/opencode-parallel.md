@@ -939,7 +939,7 @@ or dirty work is never swept in, never unstaged and never reset. On the **files 
 and ordered notes are the pending `documents` and land in this one commit with the code; on the
 **artifact-store path** `documents` is empty, the code commit lands first, and Task 9 publishes
 the versioned artifacts afterwards — never the reverse. The subject must be a conventional, subject-only message (`feat`, `fix`,
-`refactor`, `test`, `docs` or `chore`) with no task id and no trailer, and the commit carries the
+`refactor`, `test`, `docs` or `chore`) with no task id, no trailer and no `#` issue reference, and the commit carries the
 transaction id as its `GIT_REFLOG_ACTION`, so it is attributable from the reflog, the retained
 refs and the run
 state rather than from its message. There is exactly one completed-cycle commit on the ticket

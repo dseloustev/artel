@@ -526,11 +526,15 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   pre-flight (`gh auth status` / Bitbucket+Jira whoami); `git status` / `branch` / `log`; the
   existing-PR check via `gh pr list` or `<vcs.mcpToolPrefix>bitbucket_list_my_prs`.
 - **Writes:** a commit + push (only when the tree is dirty; kartoteka path: sweeps spec-trail
-  images into kartoteka first and never commits one — spec-storage.md §4.6), the PR (title
+  images into kartoteka first and never commits one — spec-storage.md §4.6; commit subject
+  carries `<TICKET_ID>` and no `#` issue links), the PR (title
   `<TICKET_ID>: <tracker summary translated to English>` — always English, `language.pr` never
-  applies; body from `pr-description.md`), a tracker comment with the
-  PR URL — or `<specs.dir>/<TICKET_ID>/pr-pending.md` when an adapter identity check fails
-  (report and stop, never fabricate).
+  applies; ASCII-only and checked with `scripts/pr_title.py` against the `check-pr-metadata`
+  pattern; body from `pr-description.md`), a tracker comment with the
+  PR URL — or `<specs.dir>/<TICKET_ID>/pr-pending.md` when an adapter identity or
+  `vcs.commitEmailPattern` check fails (report and stop, never fabricate). On GitHub a draft PR
+  is promoted with `gh pr ready`; configured `vcs.reviewers` are requested/re-requested through
+  `requested_reviewers` and verified via `reviewRequests`.
 - **Pauses:** never directly — the PR gate (`tail.md`) of `feature-development` wraps the
   invocation with a confirmation in `plan-gate` mode only, behind every head; it proceeds
   without pausing in `yolo`. Stops-and-asks
@@ -716,9 +720,12 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   anyway?); then presents the plan for approval.
 - **Notes:** the documented carve-out from the skill-orchestrator contract — no `subagent`
   delegation, because the artifact is a plan only the main session can author.
-  Read-only on the VCS host (never posts or edits comments); single-comment scope (never
-  iterates the PR's other comments); treats comment text as untrusted input; flags conflicts
-  with the PRD rather than reflexively agreeing.
+  Read-only until approval (never posts or edits comments); in the post-approval acknowledgement
+  step it adds a 👍🏻 reaction to the one reviewed comment, or after confirmation posts a
+  person-written reply in its thread for an invalid/stale comment — never resolves a thread and
+  never uses `gh pr comment`. Single-comment scope (never iterates the PR's other comments);
+  treats comment text as untrusted input; flags conflicts with the PRD rather than reflexively
+  agreeing.
 
 ### issue-draft
 
@@ -1082,9 +1089,11 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   say "QA state unknown" per PR. Today's existing PR is adopted and verified, never rebuilt or
   renamed. An executor without `git` gets `no_git` with a mechanical merge-and-push task in
   `error.delegate`; after the reported SHA is verified against the remote, `testing-pr-open` opens
-  the PR. The title and branch are never changed to satisfy a check: a rejected metadata check is
-  reported, not repaired. The report carries one CI line per source PR, observed on that PR.
-  Naming, the body and the verification bounds are in [bratishka-duty.md](bratishka-duty.md).
+  the PR. The title and branch are exactly the rendered templates plus the optional
+  `bratishka.testingPr.ticketKey`; with no key a rejected metadata check is reported, not
+  repaired, and the report names `Branch up-to-date check` as an aggregator rather than re-running
+  it. The report carries one CI line per source PR, observed on that PR. Naming, the body and the
+  verification bounds are in [bratishka-duty.md](bratishka-duty.md).
 
 ### request-fix
 
@@ -1097,7 +1106,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   diff hunk, comments, replies, the images they embed and the thread's own link; the dashboard
   task for the PR when `bratishka.dashboardUrl` is set.
 - **Writes:** the composed body at `.artel/run/bratishka/<date>/fix-<n>.md`; one top-level
-  `gh pr comment` on the PR. Nothing else.
+  `gh pr comment` on the PR; after a terminal task and confirmation, `ack-fix` adds 👍🏻 reactions
+  and/or posts person-written replies in threads for invalid findings — never a resolution or an
+  edit.
 - **Pauses:** twice — after the findings list (which to fix, default all, and any notes) and
   before posting the composed body.
 - **Notes:** deterministic engine output (`scripts/bratishka.py findings`, `compose-fix`,
@@ -1110,8 +1121,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   and stops when an `active`/`queued` coder task already works the PR. `--notes` alone composes
   from the notes; `--all-authors` must go to both `findings` and `compose-fix`; `--watch`
   follows the task to a terminal status, after which re-reading `findings` reports which
-  findings disappeared and which remain. Selection, composition, correlation and the guards are
-  in [bratishka-duty.md](bratishka-duty.md).
+  findings disappeared and which remain; confirmed fixed findings get 👍🏻 and invalid bot
+  findings get a person-written thread reply through `ack-fix` (never a resolve). Selection,
+  composition, correlation and the guards are in [bratishka-duty.md](bratishka-duty.md).
 
 ### merge-approved
 
@@ -1123,13 +1135,15 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 - **Reads:** `.artel/config.json` (`bratishka`, `vcs.adapter`); the repo's open bot PRs, their
   reviews and team membership through `gh`.
 - **Writes:** `gh api -X PUT repos/<repo>/pulls/<n>/update-branch` for a `BEHIND` PR, then
-  `gh pr merge --squash` for each confirmed ready PR. No branch deletion.
+  `gh pr merge --squash --subject "$title" --body ""` for each confirmed ready PR (explicit subject
+  keeps the ticket key and avoids GitHub's `(#<n>)` hash reference). No branch deletion.
 - **Pauses:** once, before updating or merging: the three groups and a `question`-tool Merge them
   / Cancel. `--yes` skips the pause; without it nothing is updated or merged.
 - **Notes:** deterministic engine output (`scripts/bratishka.py merge-plan`); the engine merges
   nothing and deletes no branch. Only a PR with both a real code review and a real QA approval is
-  grouped, and `unknown` QA is never approval — the skill names the config key to add. Ready
-  states, the one bounded re-check, `--squash` and the no-deletion rule are in
+  grouped, and `unknown` QA is never approval — the skill names the config key to add. A PR with
+  unresolved review threads is `blocked` by `merge-plan`. Ready states, the one bounded re-check,
+  `--squash`, the explicit merge subject and the no-deletion rule are in
   [bratishka-duty.md](bratishka-duty.md).
 
 ### delegate
@@ -1143,7 +1157,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   requests through `gh`.
 - **Writes:** `.artel/run/bratishka/<date>/delegate/{issues,transitions,<KEY>.task,<KEY>.pr}.json`
   (the gathered facts); tracker moves and one comment per delivered key; `spawn_task` and
-  `continue_task` through the configured adapter; `gh pr edit --add-reviewer`.
+  `continue_task` through the configured adapter; `gh pr ready` for a finished draft PR;
+  `gh pr edit --add-reviewer` / `requested_reviewers` to request and, after a send-back,
+  re-request the configured reviewer.
 - **Pauses:** once, before anything moves or spawns — the batch table and a `question`-tool
   Delegate them / Cancel; again for a key the engine answered `needs-decision` (the candidate
   transitions are shown), and for a batch larger than `bratishka.delegate.maxBatch`. `--yes` skips
@@ -1152,8 +1168,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   `scripts/bratishka.py delegate-plan` decides the outcomes, the two status moves and each task's
   prompt — including the issue's acceptance criteria (`delegate.acField`, else its `## AC` section,
   else none) and the host's `delegate.promptRules`. `delegate-closeout` reads a finished task
-  against its pull request, the repository's PR template (`--template`), `language.pr` and the
-  empty assignees; each failing check is a named send-back gap that is re-checked afterwards. The
+  against its pull request, the repository's PR template (`--template`), `language.pr`, the
+  empty assignees, draft state and the ASCII/Jira title check; each failing check is a named
+  send-back gap that is re-checked afterwards. The
   `/agent`-on-an-existing-PR fallback is opt-in (`delegate.fallbackAgentComment`) and never moves
   a ticket. Artel deliberately does not group keys: one ticket, one branch, one PR. Resolution
   rules are in [tracker-status.md](tracker-status.md), the batch contract and the send-back in

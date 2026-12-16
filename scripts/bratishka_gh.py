@@ -52,7 +52,7 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
           originalLine
           diffSide
           comments(first: 100) {
-            nodes { author { login } body createdAt url diffHunk }
+            nodes { id databaseId author { login } body createdAt url diffHunk }
           }
         }
       }
@@ -130,8 +130,15 @@ def _normalize_check(raw):
 
 
 def _normalize_comment(raw):
-    """One comment in a review thread: its author, its text and where it lives."""
+    """One comment in a review thread: its identity, author, text and location.
+
+    `id` is GitHub's GraphQL node id; `database_id` is the REST id used by the
+    reactions and replies endpoints. Both stay empty when an injected fixture
+    omits them, so older tests and callers remain readable.
+    """
     return {
+        'id': raw.get('id') or '',
+        'database_id': raw.get('databaseId'),
         'author': _login(raw.get('author')),
         'body': raw.get('body') or '',
         'created_at': raw.get('createdAt') or '',
@@ -314,10 +321,52 @@ class Gh:
             args += ['--delete-branch']
         self.call(args)
 
-    def merge_pr(self, repo, number, squash=True):
-        """Merge the PR; squash unless the caller asks for a merge commit."""
-        self.call(['pr', 'merge', str(number), '--repo', repo,
-                   '--squash' if squash else '--merge'])
+    def merge_pr(self, repo, number, squash=True, subject=None, body=None):
+        """Merge the PR; squash unless the caller asks for a merge commit.
+
+        `subject` and `body` are passed explicitly when given: GitHub's default
+        squash message appends `(#<n>)` to the PR title, which carries a `#`
+        issue link and loses the caller's control over the ticket key.
+        """
+        args = ['pr', 'merge', str(number), '--repo', repo,
+                '--squash' if squash else '--merge']
+        if subject is not None:
+            args += ['--subject', subject]
+        if body is not None:
+            args += ['--body', body]
+        self.call(args)
+
+    def ready_pr(self, repo, number):
+        """Mark a draft PR ready for review (`gh pr ready` is idempotent)."""
+        self.call(['pr', 'ready', str(number), '--repo', repo])
+
+    def request_reviewers(self, repo, number, reviewers=(), teams=()):
+        """Request or re-request review from users and teams.
+
+        `POST .../requested_reviewers` is the endpoint behind the GitHub
+        "Re-request review" control; it works for a reviewer who already left
+        a review and is no longer in the requested list.
+        """
+        args = ['api', '-X', 'POST',
+                'repos/{}/pulls/{}/requested_reviewers'.format(repo, number)]
+        for reviewer in reviewers:
+            args += ['-f', 'reviewers[]={}'.format(reviewer)]
+        for team in teams:
+            args += ['-f', 'team_reviewers[]={}'.format(team)]
+        self.call(args)
+
+    def react_review_comment(self, repo, comment_id, content='+1'):
+        """Add a reaction to a review comment, e.g. `+1` for a fixed finding."""
+        self.call(['api', '-X', 'POST',
+                   'repos/{}/pulls/comments/{}/reactions'.format(repo, comment_id),
+                   '-f', 'content={}'.format(content)])
+
+    def reply_review_comment(self, repo, number, comment_id, body_file):
+        """Reply inside a review thread from a file (never resolves the thread)."""
+        self.call(['api', '-X', 'POST',
+                   'repos/{}/pulls/{}/comments/{}/replies'.format(
+                       repo, number, comment_id),
+                   '-F', 'body=@{}'.format(body_file)])
 
     def update_branch(self, repo, number):
         """Bring the PR's branch up to date with its base, through the REST API.
@@ -328,10 +377,13 @@ class Gh:
         self.call(['api', '-X', 'PUT',
                    'repos/{}/pulls/{}/update-branch'.format(repo, number)])
 
-    def create_pr(self, repo, base, head, title, body_file=None, assignee=None):
-        """Open a PR and return its URL; body and assignee are optional."""
+    def create_pr(self, repo, base, head, title, body_file=None, assignee=None,
+                  draft=False):
+        """Open a PR and return its URL; body, assignee and draft are optional."""
         args = ['pr', 'create', '--repo', repo, '--base', base, '--head', head,
                 '--title', title]
+        if draft:
+            args += ['--draft']
         if body_file:
             args += ['--body-file', body_file]
         if assignee:

@@ -19,7 +19,11 @@ class FakeGh:
         self.reviews_by_pr = reviews or {}
         self.members = members or {'devs': {'dev'}, 'qa-team': {'qa'}}
         self.checks_by_pr = {}
+        self.threads_by_pr = {}
         self.calls = []
+
+    def review_threads(self, repo, number):
+        return self.threads_by_pr.get(number, [])
 
     def repo_slug(self):
         return 'o/r'
@@ -688,6 +692,16 @@ class TestMergePlan(unittest.TestCase):
             gh, dash)
         self.assertTrue(out['ready'][0]['bot_working'])
         self.assertEqual(out['ready'][0]['active_tasks'][0]['task_id'], 't9')
+
+    def test_an_unresolved_review_thread_blocks_a_ready_pr(self):
+        approved = [{'login': 'dev', 'state': 'APPROVED', 'submitted_at': 't', 'body': ''},
+                    {'login': 'qa', 'state': 'APPROVED', 'submitted_at': 't', 'body': ''}]
+        gh = FakeGh([pr(1)], {1: approved})
+        gh.threads_by_pr = {1: [{'resolved': False, 'path': 'a.dart', 'line': 2}]}
+        out = bratishka.merge_plan_data(
+            {'repo': 'o/r', 'teams': {'codeReview': 'devs', 'qa': 'qa-team'}}, gh)
+        self.assertEqual(out['ready'], [])
+        self.assertIn('unresolved review threads', out['blocked'][0]['reason'])
 
 
 class TestNextActions(unittest.TestCase):

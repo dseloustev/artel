@@ -127,6 +127,49 @@ class TestReturnBlock(ConfigCase):
         self.assertEqual(cfg.RETURN_LANGUAGES, ('en', 'ru'))
 
 
+class TestTestingTicketKey(ConfigCase):
+    def test_ticket_key_defaults_empty(self):
+        self.assertEqual(cfg.load(self.repo.name)['testingPr']['ticketKey'], '')
+
+    def test_a_ticket_key_must_be_a_jira_key(self):
+        for value in ('AW-1', 'PROJ-123'):
+            with self.subTest(value=value):
+                self.write({'bratishka': {'testingPr': {'ticketKey': value}}})
+                self.assertEqual(cfg.load(self.repo.name)['testingPr']['ticketKey'], value)
+        for value in ('aw-1', 'AW1', 'AW-', 'AW-1: x'):
+            with self.subTest(value=value):
+                self.write({'bratishka': {'testingPr': {'ticketKey': value}}})
+                with self.assertRaises(cfg.ConfigError) as ctx:
+                    cfg.load(self.repo.name)
+                self.assertIn('testingPr.ticketKey', ctx.exception.message)
+
+    def test_testing_name_prefixes_title_and_branch(self):
+        block = json.loads(json.dumps(cfg.DEFAULTS))
+        block['testingPr']['ticketKey'] = 'AW-1'
+        self.assertEqual(cfg.testing_name(block, 'titleTemplate', date(2026, 11, 3)),
+                         'AW-1 Testing 03-11-26')
+        self.assertEqual(cfg.testing_name(block, 'branchTemplate', date(2026, 11, 3)),
+                         'feature/AW-1-testing-03-11-26')
+
+    def test_testing_date_reads_a_keyed_title_and_branch(self):
+        block = json.loads(json.dumps(cfg.DEFAULTS))
+        block['testingPr']['ticketKey'] = 'AW-1'
+        self.assertEqual(cfg.testing_date('AW-1 Testing 03-11-26', '', block),
+                         date(2026, 11, 3))
+        self.assertEqual(
+            cfg.testing_date('whatever', 'feature/AW-1-testing-03-11-26', block),
+            date(2026, 11, 3))
+
+    def test_match_testing_name_accepts_the_configured_key(self):
+        block = json.loads(json.dumps(cfg.DEFAULTS))
+        block['testingPr']['ticketKey'] = 'AW-1'
+        self.assertIsNotNone(cfg.match_testing_name(
+            block, 'Testing {dd}-{mm}-{yy}', 'AW-1 Testing 03-11-26', 'title'))
+        self.assertIsNotNone(cfg.match_testing_name(
+            block, 'feature/testing-{dd}-{mm}-{yy}',
+            'feature/AW-1-testing-03-11-26', 'branch'))
+
+
 class TestTemplates(unittest.TestCase):
     def test_render(self):
         self.assertEqual(cfg.render('Testing {dd}-{mm}-{yy}', date(2026, 11, 1)),

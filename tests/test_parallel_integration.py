@@ -1073,7 +1073,8 @@ class TestCommitCycle(RepoCase):
         applied = self.prepare_apply()
         for subject in ('do a thing', 'feat: PROJ-123 - 3.1 do a thing',
                         'feat: PROJ-123 - do a thing\n\nTask: 3.1',
-                        'feat: PROJ-123 - do a thing\n'):
+                        'feat: PROJ-123 - do a thing\n',
+                        'feat: PROJ-123 - fix #123'):
             with self.subTest(subject=subject):
                 rejects(self, 'invalid_subject', lambda: self.commit(applied, subject))
         self.assertEqual(git(self.coord, 'rev-parse', 'HEAD'), applied['pre_head'])

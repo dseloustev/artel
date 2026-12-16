@@ -20,9 +20,12 @@ class TestPrTitleLanguage(unittest.TestCase):
         text = flat(read('skills/artel-pr-create/SKILL.md'))
         self.assertIn('**PR title.** Always English, whatever `language.pr` says', text)
         self.assertIn('<TICKET_ID>: <tracker summary translated to English>', text)
-        self.assertEqual(text.count('tracker summary translated to English'), 4,
-                         'the rule, both gh paths and bitbucket')  # rule + gh files + gh kartoteka + bitbucket
+        self.assertEqual(text.count('tracker summary translated to English'), 3,
+                         'the rule, the composed title and bitbucket')
         self.assertNotIn('--title "<TICKET_ID>: <tracker summary>"', text)
+        for phrase in ('pr_title.py compose', 'pr_title.py check', 'check-pr-metadata',
+                       'ASCII'):
+            self.assertIn(phrase, text, phrase)
 
     def test_pr_description_leaves_the_title_to_pr_create(self):
         text = flat(read('skills/artel-pr-description/SKILL.md'))

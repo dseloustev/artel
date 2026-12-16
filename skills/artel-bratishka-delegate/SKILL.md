@@ -160,14 +160,18 @@ For each task that reaches a terminal state, independently of the others:
    -d`. Write it to `.artel/run/bratishka/<date>/delegate/<KEY>.template.md`; when the repository
    has none, write no file and pass no `--template`, and the close-out answers
    `pr_template: false`.
-2. **Request the reviewer only when one is configured** — with
-   `bratishka.delegate.reviewerLogin` set: `gh pr edit <n> --repo <repo> --add-reviewer <login>`,
-   then re-read `gh pr view <n> --repo <repo> --json reviewRequests` and confirm the login is
-   listed; a failed request is a gap to report, never a silent success. Without it, request nobody
-   and state that in the report.
+2. **Make it ready and request the reviewer** — read `gh pr view <n> --repo <repo> --json
+   isDraft,title`; if `isDraft` is true run `gh pr ready <n> --repo <repo>` and re-read it — the
+   work is finished, so a PR left in Draft is a gap to report (`the pull request is a draft`). With
+   `bratishka.delegate.reviewerLogin` set: request or re-request review with
+   `gh api -X POST repos/<repo>/pulls/<n>/requested_reviewers -f reviewers[]=<login>` (first request
+   may use `gh pr edit <n> --repo <repo> --add-reviewer <login>`), then re-read `gh pr view <n>
+   --repo <repo> --json reviewRequests` and confirm the login is listed; a failed request is a gap
+   to report, never a silent success. Without it, request nobody and state that in the report.
 3. **Write the facts** — `task.json` with the `get_task`/`get_task_result` answer, and `pr.json`
-   with the normalized PR **including `head`, `title`, `body`, `assignees` and `reviewers`** (the
-   logins from `gh pr view <n> --repo <repo> --json reviewRequests`) — and run:
+   with the normalized PR **including `head`, `title`, `body`, `assignees`, `draft` (from
+   `isDraft`) and `reviewers`** (the logins from `gh pr view <n> --repo <repo> --json
+   isDraft,reviewRequests`) — and run:
 
    ```bash
    python3 ${ARTEL_ROOT}/scripts/bratishka.py delegate-closeout --key <KEY> \
@@ -182,8 +186,8 @@ For each task that reaches a terminal state, independently of the others:
    `data.gate_failed` says a failed task still delivered its pull request,
    `data.branch_ok` / `data.branch_defect` say whether the head follows the scheme, and
    `data.pr_template` says whether the repository has a template to check the body against. The
-   body gaps: an unfilled `<!-- … -->` placeholder, a template heading missing or out of order, the
-   body in a language other than `language.pr`, or any `assignees` entry.
+   body gaps: a draft PR, an unfilled `<!-- … -->` placeholder, a template heading missing or out
+   of order, the body in a language other than `language.pr`, or any `assignees` entry.
 4. **Stop on a branch defect** — `branch_defect` non-empty means the head is outside
    `<prefix>/<KEY>-<slug>[-v<N>]`, carries another slug, or could not be read. Mark the key
    `needs-decision`, leave the ticket in its start status, show the branch and the PR, and ask.
@@ -194,12 +198,15 @@ For each task that reaches a terminal state, independently of the others:
    pull request a later run takes the next `-vN`.
 5. **Send it back** on `send_back: true` with `continue_task(task_id, prompt)` — it forks the
    finished task with its history and branch, so the same pull request updates. The prompt names
-   each gap verbatim and nothing else. After it lands, re-read the PR and re-run
-   `delegate-closeout` with the same arguments: a gap that closed is reported as closed, and one
-   that did not stays a gap. Report the gap even when it gets fixed.
+   each gap verbatim and nothing else. After it lands, re-read the PR, re-run
+   `delegate-closeout` with the same arguments, and — with `reviewerLogin` configured — confirm the
+   PR is Ready and re-request the reviewer with the same `requested_reviewers` POST before using the
+   new head: a gap that closed is reported as closed, and one that did not stays a gap. Report the
+   gap even when it gets fixed.
 6. **Fix the title** when `title_fix` is not empty:
-   `gh pr edit <n> --repo <repo> --title "<title_fix>"`, then re-read it. The title is mechanical;
-   the branch is not.
+   `gh pr edit <n> --repo <repo> --title "<title_fix>"`, then re-read it and check it with
+   `python3 ${ARTEL_ROOT}/scripts/pr_title.py check --title "<title_fix>"`. The title is
+   mechanical and ASCII-checked; the branch is not.
 7. **Move the ticket** to its `handoff` status, then comment the pull request URL on the ticket.
    Both only for a delivered PR with no branch defect: a failed or stopped key stays in its start
    status.
@@ -233,7 +240,8 @@ a human (review, QA). Close with `data.counts` as one line.
 - NEVER invent acceptance criteria or edit the engine's prompt: an issue without AC gets no AC
   block, and `delegate.promptRules` bullets travel verbatim.
 - NEVER accept a body that leaves a template placeholder, misses a template heading, is in the
-  wrong language, or a PR that carries an assignee: each is a named gap to send back.
+  wrong language, or a PR that carries an assignee, is still a Draft, or whose title fails
+  `pr_title.py check`: each is a named gap or mechanical fix to report.
 - NEVER move a ticket or report it as moved on the `/agent` fallback: that path cannot touch the
   tracker, and the report says the status was left untouched.
 - NEVER group several keys into one task, branch or pull request: one ticket, one PR.
@@ -251,6 +259,8 @@ a human (review, QA). Close with `data.counts` as one line.
 | Adopting a deduplicated spawn this run never recorded | `delegate-spawn` answers `needs-decision`; show both ids |
 | Resending a PR whose branch is wrong | Stop it with `needs-decision`; a branch cannot be renamed |
 | Renaming a branch to fit the scheme | Only the title is mechanical (`title_fix`); the branch is a human call |
+| Leaving the bot's PR in Draft or sending it back for that | Run `gh pr ready`, verify `isDraft` is false, then request the reviewer |
+| Requesting the reviewer once and never re-requesting after a send-back | `POST .../requested_reviewers` again once the new head is ready |
 | Looking for a reviewer parameter on `spawn_task` | There is none: `gh pr edit --add-reviewer` |
 | Re-spawning for a follow-up | `continue_task` on the finished task |
 | Waiting for the whole batch before a handoff | Close out each key as its own task lands |

@@ -47,7 +47,9 @@ hunk the comment was written against with the anchored line marked, every
 comment in the thread including replies, and the suggested change whole, so the
 bot reads the code rather than guessing at the coordinates. Nothing here posts:
 the skill posts the composed file with `gh pr comment`, after its own
-confirmation.
+confirmation. `ack-fix` is the only thread write: after a terminal task and
+confirmation it adds thumbs-up reactions to fixed findings and posts
+person-written replies for invalid ones -- it never resolves a thread.
 
 `merge-plan` is the read half of the morning merge: the bot's open non-draft PRs
 minus the testing and excluded ones, their reviews and team membership, split
@@ -96,6 +98,8 @@ Usage: bratishka.py status [--repo <dir>] [--offline] [--json]
               [--head-sha <sha>] [--merge-note <text>] [--verify <text>]
               [--repo <dir>] [--json]
        bratishka.py findings --pr <n> [--repo <dir>] [--all-authors] [--json]
+       bratishka.py ack-fix --pr <n> [--thumbs-up <n,...>] [--reply <n>=<path>]
+              [--all-authors] [--yes] [--repo <dir>] [--json]
        bratishka.py compose-fix --pr <n> [--repo <dir>] [--all-authors]
               [--select <n,...|none>] [--notes <text>] [--out <path>] [--json]
        bratishka.py task-find --pr <n> [--repo <dir>] [--since <iso>] [--json]
@@ -587,6 +591,55 @@ def parse_findings(args):
         i += 1
     if options['pr'] is None:
         raise UsageError('missing --pr <n>')
+    return options
+
+
+def parse_ack_fix(args):
+    """`ack-fix`'s flags: the PR, the findings to acknowledge, replies, `yes`."""
+    options = {'repo': '.', 'json': False, 'pr': None, 'all_authors': False,
+               'thumbs_up': [], 'replies': [], 'yes': False}
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == '--repo':
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for --repo <dir>')
+            options['repo'] = args[i]
+        elif arg == '--json':
+            options['json'] = True
+        elif arg == '--all-authors':
+            options['all_authors'] = True
+        elif arg == '--yes':
+            options['yes'] = True
+        elif arg == '--pr':
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for --pr <n>')
+            options['pr'] = parse_number(args[i], '--pr')
+        elif arg == '--thumbs-up':
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for --thumbs-up <n,...>')
+            options['thumbs_up'].extend(parse_numbers(args[i], '--thumbs-up'))
+        elif arg == '--reply':
+            i += 1
+            if i >= len(args) or args[i] == '':
+                raise UsageError('missing value for --reply <n>=<path>')
+            value = args[i]
+            if '=' not in value:
+                raise UsageError('--reply must be <n>=<path>: {!r}'.format(value))
+            number, path = value.split('=', 1)
+            if not number.isdigit() or not path:
+                raise UsageError('--reply must be <n>=<path>: {!r}'.format(value))
+            options['replies'].append({'index': int(number), 'file': path})
+        else:
+            raise UsageError('unknown flag: {}'.format(arg))
+        i += 1
+    if options['pr'] is None:
+        raise UsageError('missing --pr <n>')
+    if not options['thumbs_up'] and not options['replies']:
+        raise UsageError('missing --thumbs-up <n,...> or --reply <n>=<path>')
     return options
 
 
@@ -1296,9 +1349,11 @@ def local_build(repo_dir, worktree, branch, base_ref, tasks, body, gh,
         head = task.get('head') or ''
         number = task.get('number')
         before = git_run(worktree, 'rev-parse', 'HEAD').stdout.strip()
+        ticket = bratishka_testing.ticket_of(task.get('title'))
+        label = 'Merge {}PR {} ({})'.format(
+            '' if ticket == '\u2014' else ticket + ' ', number, head)
         proc = git_run(worktree, 'merge', '--no-ff', 'origin/{}'.format(head),
-                       '-m', 'Merge PR #{} ({})'.format(number, head),
-                       check=False)
+                       '-m', label, check=False)
         if proc.returncode == 0:
             after = git_run(worktree, 'rev-parse', 'HEAD').stdout.strip()
             if after == before:
@@ -1758,10 +1813,7 @@ def run_open(config, gh, options, elapsed):
 
 def testing_name(config, key, day):
     """A testing-PR title or branch rendered from the config, default included."""
-    testing = config.get('testingPr') if isinstance(config, dict) else None
-    template = testing.get(key) if isinstance(testing, dict) else None
-    return bratishka_config.render(
-        template or bratishka_config.DEFAULTS['testingPr'][key], day)
+    return bratishka_config.testing_name(config, key, day)
 
 
 def verify_testing_pr(config, gh, dashboard, run_id, day=None):
@@ -1996,7 +2048,10 @@ def merge_plan_data(config, gh, dashboard=None):
     teams = config.get('teams') if isinstance(config.get('teams'), dict) else {}
     members = {'codeReview': team_members(gh, org, teams.get('codeReview')),
                'qa': team_members(gh, org, teams.get('qa'))}
-    groups = bratishka_rules.merge_candidates(candidates, reviews, members, config)
+    threads = {pr.get('number'): gh.review_threads(repo, pr.get('number'))
+               for pr in candidates}
+    groups = bratishka_rules.merge_candidates(
+        candidates, reviews, members, config, threads_by_pr=threads)
     if dashboard is not None:
         for group in groups.values():
             for item in group:
@@ -2384,6 +2439,109 @@ def run_findings(config, gh, options, elapsed):
     return 0
 
 
+def _root_comment(threads, index):
+    """The root comment of finding `index` (1-based), or a config error."""
+    if index < 1 or index > len(threads):
+        raise bratishka_config.ConfigError(
+            'invalid_argument',
+            'finding #{} is out of range; {} finding(s)'.format(index, len(threads)))
+    comments = threads[index - 1].get('comments') or []
+    if not isinstance(comments, list) or not comments:
+        raise bratishka_config.ConfigError(
+            'invalid_config', 'finding #{} carries no root comment'.format(index))
+    comment = comments[0] if isinstance(comments[0], dict) else {}
+    if comment.get('database_id') is None:
+        raise bratishka_config.ConfigError(
+            'invalid_config',
+            'finding #{} has no comment database id for a reaction or reply'.format(index))
+    return threads[index - 1], comment['database_id']
+
+
+def ack_fix_data(config, gh, number, thumbs_up=(), replies=(), all_authors=False):
+    """The read-only plan for acknowledging findings: 👍 on fixed ones, replies on invalid.
+
+    The numbers are the ones `findings` prints. The engine never resolves a
+    thread: the human reviewer keeps that control, and the plan only carries
+    reactions and person-written replies. A missing reply file or an
+    out-of-range finding fails before any write is attempted.
+    """
+    found = findings_data(config, gh, number, all_authors)
+    repo = found['repo']
+    threads = found['threads']
+    state = ''
+    try:
+        pr = gh.pr(repo, number)
+        state = pr.get('state') or ''
+    except GhError:
+        state = ''
+    thumbs = []
+    seen = set()
+    for index in thumbs_up:
+        if index in seen:
+            continue
+        seen.add(index)
+        thread, comment_id = _root_comment(threads, index)
+        thumbs.append({'index': index, 'path': thread.get('path') or '',
+                       'line': thread.get('line'),
+                       'comment_id': comment_id,
+                       'thread_id': thread.get('id') or '',
+                       'url': thread.get('url') or ''})
+    reply_items = []
+    for reply in replies or []:
+        index = reply.get('index')
+        thread, comment_id = _root_comment(threads, index)
+        body = _text_file(reply.get('file') or '', 'reply')
+        if not body.strip():
+            raise bratishka_config.ConfigError(
+                'invalid_config',
+                'the reply for finding #{} is empty: {}'.format(index, reply.get('file')))
+        reply_items.append({'index': index, 'path': thread.get('path') or '',
+                            'line': thread.get('line'),
+                            'comment_id': comment_id,
+                            'thread_id': thread.get('id') or '',
+                            'body': body, 'file': reply.get('file') or ''})
+    return {'repo': repo, 'number': number, 'state': state,
+            'thumbs_up': thumbs, 'replies': reply_items,
+            'confirmation_required': True}
+
+
+def run_ack_fix(config, gh, options, elapsed):
+    """Print the acknowledgement plan, or write it with `--yes`; returns exit code."""
+    verb = 'bratishka-ack-fix'
+    try:
+        plan = ack_fix_data(config, gh, options['pr'], options['thumbs_up'],
+                            options['replies'], all_authors=options['all_authors'])
+    except (GhError, bratishka_config.ConfigError) as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    if plan.get('state') and plan['state'] != 'OPEN':
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'not_open',
+            'message': 'PR #{} is {}; ack-fix never writes to a merged or closed PR'.format(
+                plan['number'], plan['state']),
+            'plan': plan}))
+        return 1
+    if not options['yes']:
+        print(envelope(False, elapsed(), verb, error={
+            'kind': 'confirmation_required',
+            'message': 'add \U0001f44d to {} finding(s) and reply to {} finding(s) on PR #{}'.format(
+                len(plan['thumbs_up']), len(plan['replies']), plan['number']),
+            'confirmation_required': True,
+            'plan': plan}))
+        return 1
+    try:
+        for item in plan['thumbs_up']:
+            gh.react_review_comment(plan['repo'], item['comment_id'], '+1')
+            item['written'] = True
+        for item in plan['replies']:
+            gh.reply_review_comment(plan['repo'], plan['number'],
+                                    item['comment_id'], item['file'])
+            item['written'] = True
+    except GhError as exc:
+        return fail(exc.kind, exc.message, verb=verb, elapsed_ms=elapsed())
+    print(envelope(True, elapsed(), verb, data=plan))
+    return 0
+
+
 def run_compose_fix(config, gh, options, elapsed):
     """Compose the one fix comment, optionally writing it; returns the exit code."""
     verb = 'bratishka-compose-fix'
@@ -2617,6 +2775,8 @@ def main(argv=None, gh=None, dashboard=None):
         parser = parse_verify
     elif command == 'findings':
         parser = parse_findings
+    elif command == 'ack-fix':
+        parser = parse_ack_fix
     elif command == 'compose-fix':
         parser = parse_compose_fix
     elif command == 'task-find':
@@ -2646,7 +2806,8 @@ def main(argv=None, gh=None, dashboard=None):
     except bratishka_config.ConfigError as exc:
         return fail(exc.kind, exc.message)
 
-    if command in ('testing-pr-cancel', 'testing-pr-local', 'testing-pr-open', 'return-pr'):
+    if command in ('testing-pr-cancel', 'testing-pr-local', 'testing-pr-open',
+                   'return-pr', 'ack-fix'):
         adapter = host_vcs_adapter(options['repo'])
         if adapter != 'github-cli':
             return fail('adapter_not_github',
@@ -2684,6 +2845,8 @@ def main(argv=None, gh=None, dashboard=None):
         return run_verify(config, client, dash, options, elapsed)
     if command == 'findings':
         return run_findings(config, client, options, elapsed)
+    if command == 'ack-fix':
+        return run_ack_fix(config, client, options, elapsed)
     if command == 'compose-fix':
         return run_compose_fix(config, client, options, elapsed)
     if command == 'merge-plan':

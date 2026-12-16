@@ -740,6 +740,8 @@ class TestCheck(unittest.TestCase):
         findings, _ = self.check(text)
         self.assertEqual([(f['rule'], f['task']) for f in findings],
                          [('placeholder', '1.2'), ('placeholder', '2.3')])
+        findings, _ = self.check(TASKS.replace('Add the purchase-succeeded event', 'FIXME'))
+        self.assertEqual([f['rule'] for f in findings], ['placeholder'])
 
     def test_a_template_slot_outside_backticks_is_a_placeholder_and_inside_is_code(self):
         findings, _ = self.check(TASKS.replace('Call `SuccessDialog.show`', 'Call <method>'))

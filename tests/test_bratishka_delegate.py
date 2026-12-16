@@ -45,6 +45,12 @@ class TestKeys(unittest.TestCase):
         self.assertEqual(delegate.parse_keys(['proj-2, PROJ-1', 'PROJ-2']),
                          ['PROJ-2', 'PROJ-1'])
 
+    def test_a_key_with_digits_is_not_delegated_as_a_pr_key(self):
+        data = delegate.plan(config(), ['AW2-1'], {'AW2-1': issue()},
+                             {'AW2-1': TRANSITIONS}, date(2026, 11, 16))
+        self.assertEqual(data['rows'][0]['outcome'], 'invalid')
+        self.assertIn('Jira key', data['rows'][0]['reason'])
+
     def test_the_idempotency_key_is_per_issue(self):
         self.assertEqual(delegate.idempotency_key('PROJ-1'), 'PROJ-1:agent')
         self.assertNotEqual(delegate.idempotency_key('PROJ-1'),
@@ -289,6 +295,9 @@ class TestBranchScheme(unittest.TestCase):
     def test_parse_branch_rejects_the_task_marker_tail(self):
         self.assertIsNone(delegate.parse_branch('feature/AW-1-add-swap-fee-09218917'))
 
+    def test_parse_branch_rejects_a_key_the_metadata_check_refuses(self):
+        self.assertIsNone(delegate.parse_branch('feature/AW2-1-add-swap-fee'))
+
     def test_an_explicit_prefix_is_the_one_the_prompt_names(self):
         prompt = ' '.join(
             self.plan_for('Bug', branchPrefix='feature')['spawn_calls'][0]['prompt'].split())
@@ -476,6 +485,16 @@ class TestNoDefaultReviewer(unittest.TestCase):
         data, prompt = self.prompt(reviewerLogin='octocat')
         self.assertEqual(data['reviewer'], 'octocat')
         self.assertIn('Request octocat as the reviewer on the pull request.', prompt)
+        self.assertIn('Re-request their review after later updates.', prompt)
+
+    def test_the_prompt_carries_the_github_hygiene_rules(self):
+        _, prompt = self.prompt()
+        flat = ' '.join(prompt.split())
+        self.assertIn('Open it as a draft while you work', flat)
+        self.assertIn('mark it ready for review', flat)
+        self.assertIn('never contain `#`', flat)
+        self.assertIn('Write commit messages that include `PROJ-1`', flat)
+        self.assertIn('Never leave `FIXME` comments', flat)
 
 
 class TestCloseout(unittest.TestCase):
@@ -516,6 +535,12 @@ class TestCloseout(unittest.TestCase):
                                   {'body': 'b', 'reviewers': []})
         self.assertEqual(found['gaps'], [])
 
+    def test_a_draft_pull_request_is_a_gap(self):
+        found = delegate.closeout('PROJ-1', {'status': 'completed'},
+                                  {'body': 'b', 'draft': True})
+        self.assertIn('the pull request is a draft', found['gaps'])
+        self.assertTrue(found['send_back'])
+
 
 class TestBranchCheck(unittest.TestCase):
     def closeout(self, head, title='PROJ-1 add csv export',
@@ -547,6 +572,11 @@ class TestBranchCheck(unittest.TestCase):
 
     def test_a_matching_title_needs_no_fix(self):
         self.assertEqual(self.closeout('feature/PROJ-1-add-csv-export')['title_fix'], '')
+
+    def test_a_non_ascii_title_gets_the_ascii_title_fix(self):
+        found = self.closeout('feature/PROJ-1-add-csv-export',
+                              title='PROJ-1 Добавить экспорт')
+        self.assertEqual(found['title_fix'], 'PROJ-1 add csv export')
 
     def test_an_unknown_head_is_reported_never_guessed(self):
         found = self.closeout('')

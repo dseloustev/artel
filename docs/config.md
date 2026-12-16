@@ -95,7 +95,9 @@ placeholder the init interview replaces.
   },
   "vcs": {
     "adapter": "github-cli",
-    "mcpToolPrefix": ""
+    "mcpToolPrefix": "",
+    "commitEmailPattern": "",
+    "reviewers": []
   },
   "verify": {
     "commands": [],
@@ -167,6 +169,7 @@ placeholder the init interview replaces.
     "testingPr": {
       "titleTemplate": "Testing {dd}-{mm}-{yy}",
       "branchTemplate": "feature/testing-{dd}-{mm}-{yy}",
+      "ticketKey": "",
       "deleteBranchOnCancel": false,
       "bodyFile": ""
     },
@@ -209,7 +212,7 @@ accepts only `1`; it exists so later formats can migrate rather than guess.
 
 | Key | Type | Default | Allowed values / notes | Consumed by |
 |---|---|---|---|---|
-| `ticket.projectKey` | string | `"PROJ"` (placeholder) | Letters and digits, no separators. Uppercase is canonical. | Ticket canonicalization, branch names, PR titles, commit subjects, Jira project key for `tracker.adapter: "jira-mcp"` |
+| `ticket.projectKey` | string | `"PROJ"` (placeholder) | Letters and digits, no separators. Uppercase is canonical. For `check-pr-metadata` the PR-title key must match `[A-Z]+-[0-9]+`: use uppercase ASCII letters only in GitHub-host projects (`artel-pr-create` validates the title). | Ticket canonicalization, branch names, PR titles, commit subjects, Jira project key for `tracker.adapter: "jira-mcp"` |
 | `ticket.pattern` | string (regex) | `"^(?:{projectKey}-)?(\\d+)(?:-p?(\\d+))?$"` | Must expose the ticket number as **capture group 1** and the optional phase as **capture group 2**. The literal token `{projectKey}` is replaced with `ticket.projectKey` before the regex is compiled. Matched case-insensitively. | Every phase-aware skill and agent; hooks that resolve the active ticket; `issue-draft`, to recognise ticket keys the source cites (passed on to `issue-scout`) |
 | `ticket.phaseSuffix` | boolean | `true` | `true` \| `false` | Phase-scoped runs and artifact paths |
 
@@ -263,6 +266,8 @@ second capture group; `phaseSuffix` only switches the feature on and off.
 |---|---|---|---|---|
 | `vcs.adapter` | string | `"github-cli"` | `"github-cli"` \| `"bitbucket-mcp"` | PR creation and update, PR description publishing, PR-comment handling |
 | `vcs.mcpToolPrefix` | string | `""` | Required when `adapter` is `"bitbucket-mcp"`, e.g. `"vcs_"`. | The `bitbucket-mcp` adapter's tool addressing |
+| `vcs.commitEmailPattern` | string (regex) | `""` | Optional. When set, `artel-pr-create` checks `git config --get user.email` against this regex and stops before committing when it does not match (e.g. `@adguard\.com$` for organisation repos that require corporate commit identity). Empty = no check. | `artel-pr-create` pre-flight |
+| `vcs.reviewers` | array of strings | `[]` | Optional GitHub reviewer logins requested on PR creation and re-requested after the PR becomes ready or is updated. Empty = request nobody. | `artel-pr-create` |
 
 - **`github-cli`** — the hosting platform's API is reached through the `gh` CLI, which must be
   installed and authenticated.
@@ -676,11 +681,12 @@ router whether those two routes are live.
 | `bratishka.spawn.promptFile` | string | `""` | Path to a Markdown override for the coder prompt — absolute, or relative to the engine's working directory. Empty: the built-in shape. Rendered with a closed `{placeholder}` vocabulary ([the contract](../skills/artel-bratishka-testing-pr/assets/coder-prompt.md)); an unknown one is `invalid_config`, an unreadable file `missing_config`, and the text must carry `Run id: {run_id}`. | `testing-pr` |
 | `bratishka.testingPr.titleTemplate` | string | `"Testing {dd}-{mm}-{yy}"` | Tokens: `{dd}`, `{mm}`, `{yy}` (two-digit year), `{yyyy}`. Rendered with the local date. | `testing-pr`, `cancel-testing-pr`, `status` |
 | `bratishka.testingPr.branchTemplate` | string | `"feature/testing-{dd}-{mm}-{yy}"` | Same tokens. | `testing-pr`, `cancel-testing-pr` |
+| `bratishka.testingPr.ticketKey` | string | `""` | Optional Jira key (`^[A-Z]+-[0-9]+$`). When set, the rendered title is prefixed with the key (`AW-1 Testing 03-11-26`) and the branch gains it after its path prefix (`feature/AW-1-testing-03-11-26`), so `check-pr-metadata` and Jira-keyed preview matching pass. Empty keeps the bare date-templated title; hosts whose metadata check requires a key set it. | `testing-pr`, `testing-pr-local/open/verify`, `cancel-testing-pr`, `status` |
 | `bratishka.testingPr.deleteBranchOnCancel` | boolean | `false` | Current practice leaves the branch; deletion is opt-in (`cancel-testing-pr --delete-branch`). | `cancel-testing-pr` |
 | `bratishka.testingPr.bodyFile` | string | `""` | Path to a Markdown override for the testing-PR body, resolved like `spawn.promptFile`. Empty: the built-in eight-part shape. Same closed vocabulary and failure kinds ([the contract](../skills/artel-bratishka-testing-pr/assets/testing-pr-body.md)). | `testing-pr` |
 | `bratishka.delegate.startStatus` | string | `""` | The status name meaning "work has started", matched **exactly** against the available transitions. Empty: resolve the `start` intent from the alias lists in [tracker-status.md](tracker-status.md). An explicit value never falls back to an alias. | `delegate` |
 | `bratishka.delegate.handoffStatus` | string | `""` | The status name meaning "ready for review". Empty: resolve the `handoff` intent from the same alias lists. A project with no such status is asked about, never guessed. | `delegate` |
-| `bratishka.delegate.reviewerLogin` | string | `""` | GitHub login requested as reviewer on every delegated pull request. **Empty (the default): no reviewer is requested and no login is resolved** — never `gh api user`, never the ticket's reporter or assignee. A configured login is the only source; a missing one is a gap closeout reports. | `delegate` |
+| `bratishka.delegate.reviewerLogin` | string | `""` | GitHub login requested as reviewer on every delegated pull request. **Empty (the default): no reviewer is requested and no login is resolved** — never `gh api user`, never the ticket's reporter or assignee. A configured login is the only source; a missing one is a gap closeout reports. After the PR becomes ready or a send-back task lands, the skill re-requests the same login. | `delegate` |
 | `bratishka.delegate.branchPrefix` | string | `"auto"` | `"auto"` \| `"feature"` \| `"bugfix"` \| `""`. `"auto"` derives `bugfix` from a defect issue type and `feature` otherwise; an explicit value is used verbatim; `""` disables the prefix and keeps the `KEY-slug` name. The planned branch is `<prefix>/<KEY>-<slug>[-v<N>]` and `delegate-closeout --branch` checks the bot's head against it. | `delegate` |
 | `bratishka.delegate.maxBatch` | integer | `5` | A batch larger than this is reported with its count and asked about before spawning: each issue is a full agent run. | `delegate` |
 | `bratishka.delegate.acField` | string | `""` | Jira custom-field id holding the acceptance criteria, e.g. `customfield_10000`. Empty: the description's `## AC` / `## Acceptance criteria` section is used instead. Neither present → no `Acceptance criteria` block in the prompt; criteria are never invented. | `delegate` |
@@ -746,7 +752,9 @@ A hypothetical TypeScript project tracked in Jira, shipped through GitHub:
   },
   "vcs": {
     "adapter": "github-cli",
-    "mcpToolPrefix": ""
+    "mcpToolPrefix": "",
+    "commitEmailPattern": "",
+    "reviewers": []
   },
   "verify": {
     "commands": [
@@ -835,6 +843,7 @@ A hypothetical TypeScript project tracked in Jira, shipped through GitHub:
     "testingPr": {
       "titleTemplate": "Testing {dd}-{mm}-{yy}",
       "branchTemplate": "feature/testing-{dd}-{mm}-{yy}",
+      "ticketKey": "",
       "deleteBranchOnCancel": false,
       "bodyFile": ""
     },

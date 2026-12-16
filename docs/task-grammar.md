@@ -176,7 +176,7 @@ above as Critical findings, plus the rules that need the repository and the PRD:
 | `missing-implements` | Important | the PRD has requirements and some tasks cite them, but this one cites none |
 | `missing-file` | Important | a `Files:` path does not exist, is not `(new)`, and no task of this or an earlier iteration creates it |
 | `missing-test` | Important | a `Test:` path does not exist and no task of this or an earlier iteration creates it |
-| `placeholder` | Important | a title, field or step holds `TBD`, `TODO`, `???`, a `<…>` template slot, "same as Task", or "etc." (backticked code is not scanned) |
+| `placeholder` | Important | a title, field or step holds `TBD`, `TODO`, `FIXME`, `???`, a `<…>` template slot, "same as Task", or "etc." (backticked code is not scanned) |
 
 Exit 1 on any Critical or Important finding; Minor findings and a clean file exit 0.
 Requirements marked `(withdrawn — <reason>)` or `(already met — <evidence>)` are not active and

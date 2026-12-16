@@ -397,6 +397,8 @@ Plan review reviews no code: the review focus and the lenses below are for the c
   and task mode, a requirement ID (`R3`) or a task number (`2.3`, `Task 2.3`) in code, tests,
   identifiers or comments is a **Minor** convention finding — reported as Nice-to-have, `low`
   in `findings.json`, never a fix task.
+- **`FIXME` fails CI**: any new `FIXME` comment is a finding — CI's `check-fixme` rejects the
+  build. Point at the deferred work's PR/plan record, or require the fix before push.
 - **Working is not clean.** Verification proves behaviour; the review judges construction. A
   construct that runs — typechecks, passes its tests, renders correctly today — is still a
   reportable maintainability finding when it is fragile: hand-tuned magic offsets, an error map

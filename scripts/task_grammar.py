@@ -67,6 +67,7 @@ CHECK_RULES = {
 PLACEHOLDERS = (
     (re.compile(r'\bTBD\b'), 'TBD'),
     (re.compile(r'\bTODO\b'), 'TODO'),
+    (re.compile(r'\bFIXME\b'), 'FIXME'),
     (re.compile(r'\?\?\?'), '???'),
     (re.compile(r'<[^<>]+>'), 'a template slot'),
     (re.compile(r'\bsame as task\b', re.IGNORECASE), '"same as Task"'),

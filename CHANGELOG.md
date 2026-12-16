@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The GitHub workflow rules are now enforced by Artel's PR paths.** A new `scripts/pr_title.py`
+  mirrors `check-pr-metadata` — the Jira-key and release-title patterns plus ASCII-only validation,
+  with a compose helper that normalises typography, drops non-ASCII and falls back to the ASCII
+  branch tail. `artel-pr-create` composes and checks titles through it; `bratishka-delegate`
+  validates the PR title, requires ticket keys matching `[A-Z]+-[0-9]+`, and its prompt asks for
+  Draft→Ready, ticket-keyed commit messages with no `#` links, and no `FIXME` comments. New optional
+  config keys `vcs.reviewers` (requested and re-requested on PR creation/update) and
+  `vcs.commitEmailPattern` (pre-commit identity check). `bratishka.testingPr.ticketKey` prefixes the
+  testing title and branch with a real Jira key. `bratishka.py ack-fix` adds 👍🏻 reactions to
+  confirmed-fixed findings and posts person-written replies for invalid bot comments without
+  resolving threads. `Gh` gained `ready_pr`, `request_reviewers`, `react_review_comment`,
+  `reply_review_comment` and explicit merge subject/body support.
+
+### Changed
+
+- **Review threads, merge commits and merge readiness follow the GitHub review protocol.**
+  `bratishka-merge-approved` merges with `--subject "$title" --body ""` so the ticket key survives
+  and GitHub's default `(#<n>)` hash link never enters a commit; `merge-plan` reads review threads
+  and blocks a PR with unresolved threads (`unresolved review threads: <n>`). `artel-pr-create` and
+  `bratishka-delegate` promote finished draft PRs with `gh pr ready` (delegate close-out reports a
+  draft as a gap) and re-request the configured reviewer after updates; `testing-pr` documents
+  `Branch up-to-date check` as an aggregator that is never re-run manually.
+  `artel-bratishka-request-fix` and `artel-address-pr-comment` gained the confirmation-gated
+  acknowledgement flow; task and parallel integration commits reject `#` issue links, and
+  `task_grammar` flags `FIXME` as a placeholder.
+
 ## [0.56.0] - 2026-12-14
 
 ### Added

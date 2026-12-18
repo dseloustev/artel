@@ -2144,3 +2144,43 @@ move to the decision log.
   conventions, not engine literals. Deliberately **not** changed: threading resolution stays a
   human click; the `address-pr-comment` skill stays read-only until approval, with only the
   post-approval acknowledgement writing a reaction or a confirmed reply.
+- **2026-12-18 — Every batched question gate asks one question at a time.** The PRD interview,
+  the vision clarifying round, setup, the Figma Major-findings handshake, `generate-tasklist`'s
+  clarifying questions, acceptance, `researcher --question`, `issue-draft`'s gap questions,
+  `dartdoc`, `artel-tasks add`'s missing fields and the full head's `open-questions.md` entries
+  each presented several questions in one `question` tool call. A member of such a batch is
+  prepared before any of the others is answered, so it often overlaps an earlier one or rests on
+  a premise an earlier answer changed: the person repeats themselves and the next round asks
+  what the previous answer already settled. Every gate now asks one question per `question` tool
+  call, reads the answer, and prepares the next question against it. Where an agent is the
+  questioner (`analyst`, `vision-writer`, `tasklist-writer`, `researcher` in question mode) the
+  answer is followed by a fresh dispatch — the plugin's no-resume-by-id pattern, with the
+  transcript or the accumulated answers carried in the prompt — and the agent re-evaluates what
+  remains: it drops a branch the answer settled or made moot, adds the sub-branches it opened,
+  and never asks what was already determined. Inline workers (`setup`, `figma-analysis`,
+  `acceptance`, `issue-draft`, `dartdoc`, `artel-tasks`) ask their queued questions one per call,
+  re-ranking or skipping what an answer settled. The full head's approval pause still happens
+  once: its `open-questions.md` entries are asked one at a time before the approval question
+  itself. The interview transcript stays `.artel/run/<TICKET_ID>/interview.md`; the other loops
+  carry their accumulated answers in the continuation prompt. Supersedes the 2026-09-04
+  issue-draft decision's "four highest-ranked gaps in one round" — a gap a retrieved fact closes
+  is still never asked.
+- **2026-12-18 — Every question carries a diagram, or names an image, in its question text.**
+  After the one-at-a-time change landed, a bare question still made the person reconstruct the
+  flow, screen or branch in their head. Every interview and clarification question now carries a
+  compact diagram in its question text — the `question` tool has no `preview` field, and
+  OpenChamber renders a `mermaid` block inline: `flowchart`, `stateDiagram-v2`,
+  `sequenceDiagram`, `classDiagram`, `erDiagram` or `xychart-beta`, about 12 nodes; a screen
+  layout is a plain monospace block of at most 12 lines of 60 columns, since Mermaid cannot draw
+  a wireframe. A diagram is never omitted because the question looks non-visual: scope, naming,
+  policy and validation questions draw the branch or before/after they decide. On a single-choice
+  question an option that differs in what the person would see keeps its sketch under that
+  option's label; otherwise — and on every multi-choice or free-text question — the diagram sits
+  at the top of the question text. Where an existing image shows the point (a design screenshot
+  under `design/`, a Figma frame), it is named beside the diagram and the diagram is still drawn.
+  The contract lives once in `docs/opencode.md` `**Questions.**` and every question gate cites
+  it: the interview agents write the diagram into the question they return, the inline gates draw
+  it, the `open-questions.md` entry format gains a **Sketch:** line that the approval pause puts
+  in the question text unchanged, and `artel-figma-analyst`'s Major finding carries its own
+  sketch. Gate confirmations (`Approve`, `Overwrite`, `Abort`) are decisions, not questions, and
+  stay plain.

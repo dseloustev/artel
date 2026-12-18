@@ -9,8 +9,8 @@ argument-hint: "[ticket-id] [idea-file]"
 Drives the `artel-vision-writer` agent to produce `<specs.dir>/<TICKET_ID>/vision.md` from `idea.md`
 and `prd.md`. Runs **after** the analysis interview; consumes the PRD's Resolved Questions so
 nothing is re-asked. The agent drafts all seven sections internally, returns only genuine
-questions (batched); the finished document gets **one wholesale checkpoint**. No per-section
-approvals. Contract: `${ARTEL_ROOT}/docs/autonomous-run.md` §1.
+questions — one at a time, each answered before the next; the finished document gets **one
+wholesale checkpoint**. No per-section approvals. Contract: `${ARTEL_ROOT}/docs/autonomous-run.md` §1.
 
 ## Ticket Resolution
 
@@ -70,9 +70,11 @@ spec-store paths; never the spec trail). Any section fully answered by repo conv
 
 Return THREE things and stop (do not write <specs.dir>/<TICKET_ID>/vision.md yet):
 1. The draft's path: `.artel/run/<TICKET_ID>/vision-draft.md`.
-2. A numbered list of clarifying questions (only where idea+PRD are silent AND the answer changes
-   the design), or `NO_QUESTIONS`. Never re-ask anything answered in Resolved Questions. An
-   architecture choice may carry a sketch on each option (your agent definition, Step 1).
+2. ONE clarifying question — the single most load-bearing one, only where idea+PRD are silent AND
+   the answer changes the design — with why it matters and a proposed default when an
+   industry-standard one exists, or `NO_QUESTIONS` when none remains. Never re-ask anything
+   answered in Resolved Questions. The question carries a diagram or image in its question text
+   (your agent definition, Step 1).
 3. A "KISS trade-offs" note if anything was deliberately omitted; skip otherwise.
 ```
 
@@ -83,13 +85,18 @@ decision.
 
 ### Phase 2: Ask (only if there are questions)
 
-If the agent returned questions, present them via the `question` tool (≤4 per call, defaults first)
-and collect answers. A sketch the agent wrote for an option goes into the question text unchanged,
-beneath that option's label — the `question` tool has no `preview` field: a `mermaid` fence stays
-a `mermaid` fence (the client renders the diagram), a monospace wireframe stays a plain block.
-Sketches go on single-choice questions only — a batch
-that mixes sketched questions with multi-choice ones is asked as two calls, the sketched
-questions first. If `NO_QUESTIONS`, proceed with `answers = "NO_CHANGES"`.
+Repeat until the agent returns `NO_QUESTIONS`:
+
+1. Present the single question via the `question` tool — one question entry per call, the proposed
+   default as the first option. The question's diagram travels in the question text unchanged —
+   the `question` tool has no `preview` field: an option's sketch goes beneath that option's
+   label, a question-level diagram sits at the top, a `mermaid` fence stays a `mermaid` fence
+   (the client renders the diagram), a monospace wireframe stays a plain block, and an image the
+   agent named stays beside the diagram.
+2. Add the question and the user's answer to the accumulated answers, then dispatch a fresh
+   `subagent` to the `artel-vision-writer` agent (model per the dispatch procedure, `${ARTEL_ROOT}/docs/agents.md` `## Models`, site `planner.analysis`) with the question, the answer and the answers so far: `You asked: [question]. User's answer: [answer]. Previous answers: [accumulated answers]. Read the draft at .artel/run/<TICKET_ID>/vision-draft.md. Resolve this question against the answer, re-evaluate the remaining clarifying questions, and return the next single question (same format), or NO_QUESTIONS when none remains.`
+
+If `NO_QUESTIONS` comes back from Phase 1, proceed with `answers = "NO_CHANGES"`.
 
 ### Phase 3: Finalize + checkpoint
 
@@ -100,10 +107,10 @@ Ticket <TICKET_ID> — **Spec store:** <the decision>.
 Read the draft at `.artel/run/<TICKET_ID>/vision-draft.md`, the idea file at <idea-path> and the
 PRD at <prd-path> or `none`.
 
-User's answers: [answers].
+User's answers: [every clarifying question with its answer, in order; `NO_CHANGES` when none].
 
-Finalize the document from the draft, set status: VISION_READY in its header, write it to
-<vision-path>, and return a per-section one-line summary.
+Finalize the document from the draft, incorporate the answers, set status: VISION_READY in its
+header, write it to <vision-path>, and return a per-section one-line summary.
 ```
 The header is defined in `${ARTEL_ROOT}/docs/spec-storage.md` §3.2.
 

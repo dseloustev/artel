@@ -89,7 +89,8 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   checkpoint pushes to `origin` (autonomous-run.md §14: one commit per completed implementer
   cycle — never pushed on its own — plus the planning or work-list checkpoint and one per completed
   phase).
-- **Pauses:** one approval pause — the full head's plan+tasklist approval, or the lean and bug
+- **Pauses:** one approval pause — the full head's plan+tasklist approval (any open-questions
+  entries asked one at a time before the approval question), or the lean and bug
   heads' work-list confirmation (skipped entirely in `yolo`, per autonomous-run.md §10); the bug
   head's question when a bug is not reproduced; mid-run HITL tasks, deviation escalations, and
   loop-cap escalations; the PR-gate confirmation in `plan-gate` mode (proceeds without pausing
@@ -133,8 +134,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   shape (an aborted interview writes nothing); optionally `.artel/sensitive-paths.json`
   scaffolded from the shipped defaults (never overwrites an existing one); `.gitignore` entries
   for `.artel/run/` and `.artel/context/`.
-- **Pauses:** the whole skill is an interview (the `question` tool, ≤4 questions per round:
-  ticket grammar → adapters → quality gate + languages → optional extras); a
+- **Pauses:** the whole skill is an interview (the `question` tool, one question per call:
+  ticket grammar → adapters → quality gate + languages → optional extras; each answer is read
+  before the next question; every question carries a diagram, opencode.md `**Questions.**`); a
   present-and-parseable config asks Revise/Abort first, a broken one asks Recreate/Abort.
 - **Notes:** worker, not orchestrator — runs inline. Invoked automatically by
   `feature-development` when no config exists; run manually to create or revise. Reports
@@ -176,8 +178,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   (status `DESIGN_ANALYZED`, or status `DESIGN_BLOCKED` when findings are parked) and
   `<specs.dir>/<TICKET_ID>/design/` screenshots (kartoteka path: swept into kartoteka, viewed
   with `image fetch`; files path: files, as before). Never `.active_ticket`.
-- **Pauses:** on Major findings (the discrepancy handshake: apply correction / proceed as
-  designed / park for designer) and on the manual Overwrite/Abort prompt. Minor findings flow
+- **Pauses:** on Major findings, one finding at a time (the discrepancy handshake: apply
+  correction / proceed as designed / park for designer), each question carrying its sketch
+  (opencode.md `**Questions.**`), and on the manual Overwrite/Abort prompt. Minor findings flow
   into the analysis interview instead.
 - **Notes:** orchestrator (dispatches the `artel-figma-analyst` agent). Conditional gate 0.5 of
   `feature-development` — auto-skips when the ticket has no `figma.com/design` link or
@@ -195,8 +198,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   ticket's PRD — its `## Requirements` only, never the whole trail.
 - **Writes:** nothing by default. `--out <path>` writes the rendered block to a run path (never the
   spec trail), and `--comment` posts it to the ticket after one explicit confirmation.
-- **Pauses:** only for a gap that leaves a criterion unverifiable (≤ 6 questions, batched, each with
-  a recommended reading), and for `--comment`.
+- **Pauses:** only for a gap that leaves a criterion unverifiable (≤ 6 questions, one at a time,
+  each with a recommended reading and a diagram — opencode.md `**Questions.**`), and for
+  `--comment`.
 - **Notes:** worker, not orchestrator — runs inline. Deliberately the *fast* pass: `analysis`
   interviews for a full PRD, and this does not. When a PRD exists its IDs are the truth, so the
   output becomes a kept / gap / extra mapping instead of a competing list; twelve entries is the
@@ -214,16 +218,18 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   one run). Answers found there close Resolved Questions with a citation instead of being asked.
 - **Writes:** (via the agent) the PRD at the phase-aware path (ticket-parsing.md §4) with
   status `PRD_READY`; `<specs.dir>/.active_ticket`.
-- **Pauses:** repeatedly, via the `question` tool, in batches of up to 4 questions until the agent
-  returns `INTERVIEW_COMPLETE` — this is the pipeline's designated chatty stage
+- **Pauses:** repeatedly, via the `question` tool, one question at a time — each answer read and
+  the remaining branches re-evaluated before the next — until the agent returns
+  `INTERVIEW_COMPLETE` — this is the pipeline's designated chatty stage
   (autonomous-run.md §1); the input gate stops and asks (never guesses) when neither `idea.md`
   nor a description file exists, or the description is too vague.
 - **Notes:** orchestrator per the skill-orchestrator contract — delegates all PRD writing to the
   `artel-analyst` agent. Never reads `vision.md`; phase scope and never-overwrite rules live in
-  ticket-parsing.md §4–§5 and §7. On a question about a layout or a step flow an option may
-  carry a sketch in the question text beneath its label — a `mermaid` fence for a flow, a
-  monospace block for a screen layout, at most 12 lines of 60 columns — on single-choice
-  questions only, and only when the ticket has no `DESIGN_ANALYZED` design analysis.
+  ticket-parsing.md §4–§5 and §7. Every question carries a diagram in the question text
+  (opencode.md `**Questions.**`) — a `mermaid` fence for a flow, structure, state or chart, a
+  monospace block for a screen layout, at most 12 lines of 60 columns — beneath an option's
+  label on a single-choice question that differs in what the person would see, otherwise at the
+  top of the question text; an existing design screen or image is named beside it.
 
 ### generate-vision
 
@@ -233,15 +239,17 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   the idea alone, if missing) — never re-asking anything the PRD's Resolved Questions already
   answer.
 - **Writes:** (via the agent) `<specs.dir>/<TICKET_ID>/vision.md` with status `VISION_READY`.
-- **Pauses:** at most one clarifying-question round (≤4 questions, only where idea+PRD are
-  silent) plus one wholesale Approve/Request-changes checkpoint on the finished document; on
-  manual invocation, an Overwrite/Abort prompt when `vision.md` already exists (pipeline runs
-  skip-if-exists, autonomous-run.md §9).
+- **Pauses:** clarifying questions one at a time (only where idea+PRD are silent, each answer
+  read and the remaining questions re-evaluated before the next) plus one wholesale
+  Approve/Request-changes checkpoint on the finished document; on manual invocation, an
+  Overwrite/Abort prompt when `vision.md` already exists (pipeline runs skip-if-exists,
+  autonomous-run.md §9).
 - **Notes:** ticket-level only — a phase suffix is ignored with a printed note. One agent
-  (`vision-writer`), one draft, one checkpoint — no per-section approvals. On an architecture
-  choice whose options differ in shape, an option may carry a `mermaid` sketch in the question
-  text beneath its label — components and the arrows between them, at most 12 lines of 60
-  columns — on single-choice questions only.
+  (`vision-writer`), one draft, one checkpoint — no per-section approvals. Every clarifying
+  question carries a diagram in the question text (opencode.md `**Questions.**`) — a `mermaid`
+  fence (about 12 nodes) for a structure, flow or state, a monospace block for a screen layout,
+  at most 12 lines of 60 columns — beneath an option's label on a single-choice question whose
+  options differ in shape, otherwise at the top.
 
 ### researcher
 
@@ -261,7 +269,8 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   read or required, the question being the ticket's.
 - **Pauses:** never — this skill never asks the user (autonomous-run.md §3); questions are
   recorded with defaults and research proceeds on them. With `--question` it asks only what the
-  ticket leaves open about the question itself.
+  ticket leaves open about the question itself, one question at a time, each carrying a diagram
+  (opencode.md `**Questions.**`).
 - **Notes:** orchestrator (dispatches the `artel-researcher` agent in a phased
   extract-questions-then-research model); refuses per the phase-ambiguity rule
   (ticket-parsing.md §5) when `PHASE_NUM` is unset but `phase-*/` subfolders already exist;
@@ -314,9 +323,10 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   with `Files`, `Depends on`, `Route` and `Test`, a `**Test:**` footer per iteration — with
   status `TASKLIST_READY` in its header. Mirrors it into the task queue after approval, unless
   `--local` was passed.
-- **Pauses:** one questions+approval round (the `question` tool: Approve / Request changes /
-  Abort), which shows every task's route — it is the lean and the bug heads' interview and their
-  single work-list confirmation; an
+- **Pauses:** clarifying questions one at a time (the `question` tool), each carrying a diagram
+  (opencode.md `**Questions.**`), until `NO_QUESTIONS`, then the `Tasklist` approval question
+  (Approve / Request changes / Abort), which shows every task's route — it is the lean and the
+  bug heads' interview and their single work-list confirmation; an
   Overwrite/Abort prompt on manual invocation when `tasklist.md` already exists (pipeline runs
   skip-if-exists, autonomous-run.md §9; `--followup` is the one exception — it appends).
 - **Notes:** ticket-level only — a phase argument is ignored with a printed note ("iterations
@@ -486,8 +496,9 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 - **Writes:** (via `artel-dartdoc-writer`) documentation comments only — `///` blocks and library
   directives — never a signature, a behaviour, an export or a lint configuration. `audit` writes
   no file.
-- **Pauses:** once, only when several symbols share one evidence question: a single batched round.
-  A non-interactive run skips it and reports the questions as unresolved.
+- **Pauses:** one question at a time, only where a symbol's evidence leaves its contract
+  unresolved, each carrying a diagram (opencode.md `**Questions.**`); a non-interactive run
+  skips them and reports the questions as unresolved.
 - **Notes:** thin orchestrator over `artel-dartdoc-writer` (site `agents.dartdoc`, then
   `planner.default`). Three modes: `new`, `audit`, `migrate`; a getter and its setter are one
   documentation unit; a missing comment is a coverage gap, never an `@nodoc` reason. Its own
@@ -747,9 +758,10 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   whose body pastes into the description field as-is and holds nothing but the issue.
 - **Pauses:** asks for the text or file when none is provided (never invents an issue from
   nothing) and when a referenced file is unreadable; then **once** more, via the `question` tool
-  with up to four questions, about gaps no source or retrieved fact closed — unanswered
-  gaps are listed under Missing Details in the report rather than guessed. Non-interactive
-  runs skip the round and report every gap.
+  — up to four gaps, one question per call, each carrying a diagram (opencode.md
+  `**Questions.**`) — about gaps no source or retrieved fact closed;
+  unanswered gaps are listed under Missing Details in the report rather than guessed.
+  Non-interactive runs skip the questions and report every gap.
 - **Notes:** worker that delegates retrieval to `issue-scout`. The type comes from `--type`, else the type the request
   names, else a defect in the source (bug), else task — an epic only when named. Templates
   mark each block `required`, `keep` (always rendered, left empty for the reader) or

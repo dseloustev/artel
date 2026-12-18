@@ -35,7 +35,8 @@ The prompt must also instruct: write every task as a task block in the task gram
 (`${ARTEL_ROOT}/docs/task-grammar.md`), apply the HITL tagging rule from your agent definition
 (`${ARTEL_ROOT}/docs/autonomous-run.md` §4) and set `status: TASKLIST_READY` in the output file's header (`${ARTEL_ROOT}/docs/spec-storage.md` §3.2).
 This skill never asks the user; any open question the breakdown surfaces goes to
-`.artel/run/<TICKET_ID>/open-questions.md` (§3 format, `from: tasklist`).
+`.artel/run/<TICKET_ID>/open-questions.md` (§3 format, `from: tasklist`), with its **Sketch:**
+line — the diagram every question carries (`${ARTEL_ROOT}/docs/opencode.md` `**Questions.**`).
 
 ### Mirror the tasklist into the task queue
 

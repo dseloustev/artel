@@ -54,10 +54,14 @@ For each unit, gather what `## The contract comes from evidence` requires: the d
 implementation, implemented interfaces and inherited contracts, tests and callers. Separate
 verified mechanics from unresolved intent.
 
-Ask at most **one** focused question per symbol, batched into a single round when several symbols
-need one; carry the symbol, the uncertainty and the affected contract. Continue with every unit
-whose evidence is complete. On the non-interactive path (`${ARTEL_ROOT}/docs/autonomous-run.md`),
-skip the round and report each question as unresolved.
+Ask at most **one** focused question per symbol, one `question` tool call at a time — each answer
+read before the next question, and a symbol whose question an earlier answer resolved is not
+asked; carry the symbol, the uncertainty and the affected contract. Every question carries a
+compact diagram of the contract's shape in its question text per `${ARTEL_ROOT}/docs/opencode.md`
+`**Questions.**` — the symbol, its callers and the uncertain behaviour as a small `mermaid`
+class or flow sketch, or a monospace sketch. Continue with every unit whose evidence is complete.
+On the non-interactive path (`${ARTEL_ROOT}/docs/autonomous-run.md`), skip the questions and
+report each question as unresolved.
 
 ## 4. Dispatch the writer
 

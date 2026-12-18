@@ -92,8 +92,8 @@ Every draft and the final file is then checked with
 exists (kartoteka path:
 `spec_store.py exists <specs.dir>/<TICKET_ID>/tasklist.md` exits 3), skip — report
 `Tasklist exists — skipped` and terminate (`${ARTEL_ROOT}/docs/autonomous-run.md` §9).
-The Phase 2 questions+approval round below is that head's mini-interview and its single
-work-list confirmation.
+The Phase 2 one-at-a-time questions and `Tasklist` approval below are that head's mini-interview
+and its single work-list confirmation.
 
 **Manual invocation:** if `tasklist.md` exists (kartoteka path:
 `spec_store.py exists <specs.dir>/<TICKET_ID>/tasklist.md` exits 3), a `question` tool call with two
@@ -108,7 +108,8 @@ Four-phase model, matching `analysis` and `planner`:
    `.artel/run/<TICKET_ID>/tasklist-draft.md` and returns clarifying questions; **Phase 1b**
    checks the draft and sends its findings back to the same agent, for at most
    `MAX_PLAN_REVIEW_ROUNDS` fix rounds.
-2. **Phase 2:** Orchestrator asks the user via the `question` tool (if any), with the findings the
+2. **Phase 2:** Orchestrator asks the user each clarifying question one at a time via the
+   `question` tool (if any), then the `Tasklist` approval question, with the findings the
    rounds left open.
 3. **Phase 3:** Orchestrator re-dispatches the agent via the `subagent` tool to finalize and write the file,
    then checks it once more.
@@ -174,7 +175,9 @@ If the raise rule of your agent definition applies, return the single line
 
 Otherwise return THREE things and stop:
 1. A short summary of the draft (iteration count and one-line titles).
-2. A numbered list of clarifying questions, or the literal string `NO_QUESTIONS`.
+2. ONE clarifying question — the single most load-bearing one, with why it matters, a proposed
+   default when one exists, and a diagram or image in its question text (your agent definition,
+   Step 1) — or the literal string `NO_QUESTIONS`.
 3. A short "KISS trade-offs" note if you deliberately omitted anything; skip the line otherwise.
 
 Write the draft to .artel/run/<TICKET_ID>/tasklist-draft.md — never to the tasklist path yet —
@@ -247,13 +250,20 @@ before the approval round sees it.
 
 ### Phase 2: Ask User Questions
 
-After the agent returns the draft summary and questions:
+**One question at a time.** After the agent returns the draft summary and its first question:
 
-- **If the agent returned `NO_QUESTIONS`:** skip to one `question` tool call with
-  header `Tasklist`: **Approve** / **Request changes** / **Abort**.
-- **If the agent returned questions:** use the `question` tool. For 1–4 questions, map each to one
-  question entry. For more, combine into one free-text question listing all items. Add a final
-  `Tasklist` question with **Approve** / **Request changes** / **Abort**.
+- **If the agent returned `NO_QUESTIONS`:** skip straight to the `Tasklist` approval question
+  below.
+- **If the agent returned a question:** ask it via the `question` tool — one question entry per
+  call, proposed defaults as the first "(Recommended)" option. The question's diagram travels in
+  the question text unchanged — the `question` tool has no `preview` field: an option's sketch
+  goes beneath that option's label, a question-level diagram sits at the top of the question
+  text, a `mermaid` fence stays a `mermaid` fence, a monospace wireframe stays a plain block, and
+  an image the agent named stays beside the diagram. On each answer, dispatch a fresh `subagent`
+  to the `artel-tasklist-writer` agent (model per the dispatch procedure, `${ARTEL_ROOT}/docs/agents.md` `## Models`, site `planner.tasklist`) with the question, the answer and the answers so far: `Read the draft at .artel/run/<TICKET_ID>/tasklist-draft.md. You asked: [question]. User's answer: [answer]. Previous answers: [answers so far]. Resolve this question against the answer, re-evaluate the remaining clarifying questions, and return the next single question (same format), or NO_QUESTIONS when none remains.` Repeat for each returned question until `NO_QUESTIONS` — every answer is read before the next question is prepared, so a question an earlier answer settled or made moot is never asked.
+
+Then the approval question — one `question` tool call with header `Tasklist`: **Approve** /
+**Request changes** / **Abort**.
 
 Findings Phase 1b left open go into the `Tasklist` question's text, Critical and Important
 first, each as `<task> <severity> <rule>: <message>` — the person approves knowing them.
@@ -268,11 +278,11 @@ shows its findings and no routes. The person may change any route, down as well 
 **Request changes** answer such as `route 2.3: light` — and Phase 3 carries it to the writer,
 which records it as `Route: <light|full> — set at approval`.
 
-Collect the answers into a single string:
+Collect the answers — every clarifying answer, then the approval answer — into a single string:
 
-- **Approve** with no changes → `answers = "NO_CHANGES"`.
 - **Abort** → terminate without writing.
-- Otherwise → concatenate the answers.
+- **Approve** with no changes and no clarifying answers → `answers = "NO_CHANGES"`.
+- Otherwise → concatenate them.
 
 ### Phase 3: Resume to Finalize Tasklist
 

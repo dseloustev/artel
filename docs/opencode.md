@@ -104,9 +104,23 @@ dispatch carries the model its site resolves from `models.opencode` in the host'
 caller's model — except in the `planner` family, where an unset `planner.<kind>` resolves
 `planner.default` first. The site table is [agents.md](agents.md) `## Models`.
 
-**Questions.** A sketch attached to a question's option goes into the question text as a
-fenced block — a flow, structure or chart sketch is a `mermaid` block, which the OpenChamber
-client renders inline.
+**Questions.** Every question a gate asks the user carries a diagram in its question text — the
+`question` tool has no `preview` field, and the person should see the essence of the question
+drawn, not only described: a flow, structure or chart sketch is a `mermaid` block (a fenced block)
+among the six types the client draws — `flowchart`, `stateDiagram-v2`, `sequenceDiagram`,
+`classDiagram`, `erDiagram`, `xychart-beta` — kept small (about 12 nodes), which the OpenChamber
+client renders inline; a screen layout is a plain monospace block — Mermaid cannot draw a
+wireframe — of at most `PREVIEW_MAX_LINES = 12` lines of at most `PREVIEW_MAX_COLUMNS = 60`
+columns. A diagram is never omitted because a question looks non-visual: for a scope, naming,
+policy or validation question, draw the branch, flow, state or before/after it decides. On a
+single-choice question an option that differs in what the person would see carries its sketch
+directly under its label; otherwise — and on every multi-choice or free-text question — the
+diagram sits at the top of the question text, above the options. Where an existing image shows
+the point (a design screenshot under `design/`, a Figma frame), name it beside the diagram and
+still draw the diagram. The rule covers interview and clarification questions — the PRD, vision,
+tasklist, setup, design-discrepancy, acceptance, issue-draft and dartdoc questions,
+`researcher --question` and the `open-questions.md` entries of the approval pause. A gate
+confirmation (Approve, Overwrite, Abort) is a decision, not a question, and carries no diagram.
 
 **MCP tool names.** An MCP tool reaches these hooks as `<server>_<tool>` — one underscore, no
 `mcp__` prefix; each half is sanitized to `[A-Za-z0-9_-]`, anything else becoming `_`, so a

@@ -92,16 +92,15 @@ You are running the requirements interview for <TICKET_ID>{phase ? ", Phase <PHA
    **Knowledge consultation** field above is its `--local` input — then `index_status()`,
    `related(<project>, <canonical ticket key>)` and up to four `search_knowledge` queries
    scoped to `<project>` (`knowledge.project`), drawn from `idea.md` (§§2–3). What the record already answers is not a question either.
-5. Build the design-tree question list per your agent definition's Interview duties, then return the
-   FIRST batch of at most 4 questions (most load-bearing first), or `NO_QUESTIONS` if the idea is
-   already unambiguous.
+5. Build the design tree per your agent definition's Interview duties, then return the ONE most
+   load-bearing question (the first unresolved branch in priority order), or `NO_QUESTIONS` if
+   the idea is already unambiguous.
 
 ## Return format
 
-Either `NO_QUESTIONS`, or a numbered batch of 1–4 questions, each with: the question, why it matters,
-and a proposed default when an industry-standard one exists. An option of a visual question may
-carry a sketch (your agent definition's Interview duties). End with `MORE_QUESTIONS_PENDING` if
-further branches remain after this batch, else `LAST_BATCH`.
+Either `NO_QUESTIONS`, or exactly one question with: the question, why it matters, and a
+proposed default when an industry-standard one exists. The question carries a diagram or image
+in its question text (your agent definition's Interview duties).
 ```
 
 **Fresh dispatch, not a resume** — the interview loop re-dispatches the `artel-analyst`
@@ -112,22 +111,20 @@ agent; it re-reads its context files, and the interview transcript at
 
 Repeat until the agent returns `INTERVIEW_COMPLETE`:
 
-1. Present the batch via the `question` tool (one entry per question; proposed defaults as the first,
-   "(Recommended)" option). A sketch the agent wrote for an option goes into the question text
-   unchanged, beneath that option's label — the `question` tool has no `preview` field: a
+1. Present the single question via the `question` tool — one question entry per call, the
+   proposed default as the first, "(Recommended)" option. The question's diagram travels in the
+   question text unchanged — the `question` tool has no `preview` field: an option's sketch goes
+   beneath that option's label, a question-level diagram sits at the top of the question text, a
    `mermaid` fence stays a `mermaid` fence (the client renders the diagram), a monospace
-   wireframe stays a plain block. Sketches go on single-choice questions only
-   — a batch that mixes sketched questions with multi-choice ones is asked as two calls, the
-   sketched questions first. Vague user answers ("it depends") are sent back to the agent, which must
-   split them into resolvable sub-questions in the next batch. **Record the round before the next
-   dispatch:** append this batch and the user's answers to
+   wireframe stays a plain block, and an image the agent named stays beside the diagram. Vague
+   user answers ("it depends") are sent back to the agent, which must split them into resolvable
+   sub-questions and return the first of them as the next single question. **Record the turn
+   before the next dispatch:** append this question and the user's answer to
    `.artel/run/<TICKET_ID>/interview.md` (run state — a file on both spec-store paths; never the
    spec trail). The analyst is re-dispatched fresh and remembers nothing, so the transcript is the
    interview's memory.
 2. Dispatch a fresh `subagent` to the `artel-analyst` agent (model per the
-   dispatch procedure, `${ARTEL_ROOT}/docs/agents.md` `## Models`, site `planner.analysis`) with the round and the transcript: `Questions asked: [this round's batch]. User's answers: [answers]. The full transcript is at .artel/run/<TICKET_ID>/interview.md. Resolve these branches. Return
-   the next batch (same format), or INTERVIEW_COMPLETE when every branch is unambiguous or explicitly
-   parked as an Assumption with user consent.`
+   dispatch procedure, `${ARTEL_ROOT}/docs/agents.md` `## Models`, site `planner.analysis`) with the turn and the transcript: `You asked: [question]. User's answer: [answer]. The full transcript is at .artel/run/<TICKET_ID>/interview.md. Resolve this branch against the answer, re-evaluate the remaining branches, and return the next single question (same format), or INTERVIEW_COMPLETE when every branch is unambiguous or explicitly parked as an Assumption with user consent. Do not repeat the exploration or the knowledge consultation unless the answer opens a branch that needs it.`
 3. On `NO_QUESTIONS` from Phase 1, skip straight to Phase 3.
 
 ### Phase 3: Finalize the PRD

@@ -84,9 +84,12 @@ Never write the PRD. Adding to it is `analysis`'s edit, under its own status rul
 ## 5. The questions, at most six
 
 Ask only what leaves a criterion unverifiable — an undefined limit, two readings of one sentence, a
-role nobody named. Use the `question` tool, batch them, and give a recommended reading for each so
-"no answer" still produces a list. An unanswered gap becomes an open question in the report, not a
-guess in the criteria.
+role nobody named. Use the `question` tool one question per call, in order, and give a recommended
+reading for each so "no answer" still produces a list. Read each answer before preparing the next
+question, and skip a gap an earlier answer settled. Every question carries a compact diagram of
+what the answer changes in its question text — a `mermaid` fence or a monospace sketch, per
+`${ARTEL_ROOT}/docs/opencode.md` `**Questions.**`. An unanswered gap becomes an open question in
+the report, not a guess in the criteria.
 
 ## 6. Report
 
@@ -115,7 +118,7 @@ mapping.
 
 | Mistake | Fix |
 | --- | --- |
-| Interviewing like `analysis` | One read, ≤6 questions, then the list |
+| Interviewing like `analysis` | One read, ≤6 questions (one at a time), then the list |
 | Writing criteria for the whole epic | Twelve entries is the ceiling; a bigger scope is a PRD |
 | Renumbering a PRD's requirements | Keep its IDs; the new behaviour takes the next free one |
 | A check that says "works correctly" | Name what is seen: a screen, a value, an exit code |

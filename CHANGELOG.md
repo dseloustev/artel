@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Every batched question gate asks one question at a time.** The PRD interview, the vision
+  clarifying questions, setup, the Figma Major-findings handshake, `generate-tasklist`'s
+  clarifying questions, acceptance, `researcher --question`, `issue-draft`, `dartdoc`,
+  `artel-tasks add`'s missing fields and the full head's `open-questions.md` entries ask one
+  question per `question` tool call, reading each answer before preparing the next. Agent-driven
+  gates (`analysis`, `generate-vision`, `generate-tasklist`, `researcher --question`) re-dispatch
+  the questioner fresh after each answer, which re-evaluates what remains instead of asking a
+  question an earlier answer settled or made moot. The approval pause stays one pause: its
+  open-questions entries are asked one at a time before the approval question.
+- **Every question carries a diagram in its question text.** The interview and clarification
+  gates — PRD and vision questions, tasklist and setup questions, design discrepancies,
+  acceptance and issue-draft gaps, dartdoc evidence questions, `researcher --question`,
+  `artel-tasks add`'s fields and the approval pause's `open-questions.md` entries — include a
+  compact `mermaid` sketch or monospace wireframe (and name an existing screenshot or frame when
+  one shows the point) with every question, per `docs/opencode.md` `**Questions.**`.
+  `open-questions.md` entries gain a **Sketch:** line. Gate confirmations stay plain.
+
 ## [0.57.0] - 2026-12-16
 
 ### Added

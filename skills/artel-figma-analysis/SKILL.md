@@ -113,8 +113,12 @@ Branch on the agent's return:
   the pipeline continue. Never stop the run over this stage; never fabricate a finding in its
   place.
 - **`MAJOR_FINDINGS: none`** → skip to Phase 3 with `resolutions = "none"`.
-- **Findings** → present via the `question` tool (≤4 findings per call; more → consecutive calls).
-  One question per finding, options:
+- **Findings** → present one finding per `question` tool call, one at a time in the order returned,
+  reading each answer before the next question. Each question carries the finding's sketch in its
+  question text unchanged — the `question` tool has no `preview` field: a `mermaid` fence stays
+  a `mermaid` fence, a monospace block stays plain, an image the agent named stays beside it; a
+  finding the agent returned without a sketch gets one drawn from its discrepancy first
+  (`${ARTEL_ROOT}/docs/opencode.md` `**Questions.**`). Options:
   - **Apply proposed correction (Recommended)** — first option when the agent proposed one.
   - **Proceed as designed** — the mockup wins; the concern is noted, implement as drawn.
   - **Park for designer** — the design must be fixed before the ticket proceeds.

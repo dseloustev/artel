@@ -154,10 +154,15 @@ appended here and the pipeline continues on the proposed default. Entry format (
 - **Context:** <why this came up>
 - **Proposed default:** <the default the pipeline proceeds on>
 - **Impact if default is wrong:** <one line>
+- **Sketch:** <a compact `mermaid` fence or monospace block showing what the answer decides — opencode.md `**Questions.**`>
 - **Status:** open
 ```
 
-At the approval pause the orchestrator presents every `Status: open` entry (defaults pre-selected).
+The **Sketch** line is the diagram every question carries ([opencode.md](opencode.md)
+`**Questions.**`); the approval pause puts it in the question text unchanged.
+
+At the approval pause the orchestrator asks every `Status: open` entry one at a time (defaults
+pre-selected), before the approval question.
 After the user answers, the orchestrator has the relevant agent fold answers into the plan/tasklist and
 flip each entry to `- **Status:** resolved: "<answer>"`. A missing file means no questions — not an error.
 

@@ -86,7 +86,8 @@ This skill never asks the user (`${ARTEL_ROOT}/docs/autonomous-run.md` §3).
 - **Refusal** → report it to the caller and stop.
 - **Questions** → they ride into Phase 3: the agent appends each to
   `.artel/run/<TICKET_ID>/open-questions.md` (§3 format, `from: planner`) with a proposed default
-  and finalizes the plan **on the defaults**, marking each affected decision `(provisional — Q<n>)` in
+  and the **Sketch:** line that every question carries (`${ARTEL_ROOT}/docs/opencode.md`
+  `**Questions.**`), and finalizes the plan **on the defaults**, marking each affected decision `(provisional — Q<n>)` in
   the plan text. The orchestrator bundles them at the approval pause and has this agent amend the plan
   if an answer overrides a default.
 
@@ -109,7 +110,7 @@ Answers/defaults to proceed on:
 ## Finalize the Plan
 
 1. Incorporate the user's answers into the draft.
-2. For every unresolved question, append an open-questions.md entry (format: ${ARTEL_ROOT}/docs/autonomous-run.md §3, from: planner) with your proposed default, and mark the affected plan decisions "(provisional — Q<n>)".
+2. For every unresolved question, append an open-questions.md entry (format: ${ARTEL_ROOT}/docs/autonomous-run.md §3, from: planner) with your proposed default and its **Sketch:** line, and mark the affected plan decisions "(provisional — Q<n>)".
 3. Save the finalized plan to <plan-path>.
 4. If there are architectural alternatives, create the ADR document alongside the plan.
 5. Set the plan header's `status:` (`${ARTEL_ROOT}/docs/spec-storage.md` §3.2) to `PLAN_APPROVED` when no provisional markers remain, else `PLAN_DRAFTED`.

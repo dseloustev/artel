@@ -78,7 +78,7 @@ class TestLeanWriter(unittest.TestCase):
             self.assertIn(line, prompt)
 
     def test_the_writer_raises_instead_of_inventing(self):
-        step = between(self.agent, '### Step 1 — Draft and list questions', '### Step 1b')
+        step = between(self.agent, '### Step 1 — Draft and ask the first question', '### Step 1b')
         for phrase in ('`RAISE: <reason>; <reason>`', 'and nothing else',
                        'an open product question',
                        'with no vision, the work needs more than one iteration',
@@ -152,7 +152,8 @@ class TestQuestionMode(unittest.TestCase):
 
     def test_the_agent_learns_the_mode_from_the_context_block(self):
         line = '- **Mode:** <"question (--question was passed)" | "research">'
-        self.assertEqual(raw(self.SKILL).count(line), 2)  # the Phase 1 prompt, the resume
+        # the Phase 1 prompt, the question-mode continuation, the resume
+        self.assertEqual(raw(self.SKILL).count(line), 3)
         self.assertIn('**Mode:** `question`', self.agent)
 
     def test_the_answer_goes_to_spike_md_answer_first(self):
@@ -271,34 +272,37 @@ class TestHeadInputs(unittest.TestCase):
 
 
 class TestPreviews(unittest.TestCase):
-    """A visual choice may be sketched: the agents write the sketch into the question text
-    beneath its option's label — the `question` tool has no `preview` field — and the skills
-    pass it through unchanged."""
+    """Every question carries a diagram in its question text — the `question` tool has no
+    `preview` field — and the skills pass it through unchanged."""
 
     LIMITS = ('`PREVIEW_MAX_LINES = 12`', '`PREVIEW_MAX_COLUMNS = 60`')
 
-    def test_the_analyst_sketches_ux_choices_without_a_design(self):
+    def test_the_analyst_draws_a_diagram_on_every_question(self):
         duties = between(flat('agents/artel-analyst.md'), '## Interview duties', '## Phase Support')
-        rule = between(duties, '- **Sketches, not `preview` fields.**', '- **Termination.**')
-        for phrase in self.LIMITS + ('the `question` tool has no `preview` field',
-                                     'directly under that option\'s label',
+        rule = between(duties, '- **A diagram on every question, in the question text.**',
+                       '- **Termination.**')
+        for phrase in self.LIMITS + ('The `question` tool has no `preview` field',
+                                     'every question carries a compact diagram',
+                                     "directly under that option's label",
+                                     'sits at the top of the question text',
                                      'a `mermaid` fence', 'a plain monospace block',
                                      'Mermaid cannot draw a wireframe',
-                                     'Only on a single-choice question',
-                                     'no `DESIGN_ANALYZED` design analysis',
-                                     'never on a question that is not visual'):
+                                     'never omitted because a question looks non-visual',
+                                     'name it beside the diagram and still draw the diagram'):
             self.assertIn(phrase, rule)
 
-    def test_the_vision_writer_sketches_architecture_choices(self):
+    def test_the_vision_writer_draws_a_diagram_on_every_question(self):
         workflow = between(flat('agents/artel-vision-writer.md'), '### Step 1', '### Step 2')
-        rule = between(workflow, '**Sketches, not `preview` fields.**', '\0')
-        for phrase in self.LIMITS + ('the `question` tool has no `preview` field',
-                                     'directly under that option\'s label',
+        rule = between(workflow, '**A diagram on every question, in the question text.**', '\0')
+        for phrase in self.LIMITS + ('The `question` tool has no `preview` field',
+                                     'every clarifying question carries a compact sketch',
+                                     "directly under that option's label",
+                                     'sits at the top of the question text',
                                      'a `mermaid` fence', 'differ in *shape*',
-                                     'Only on a single-choice question'):
+                                     'never omitted because a question looks non-visual'):
             self.assertIn(phrase, rule)
 
-    def test_both_skills_pass_the_sketch_through(self):
+    def test_both_skills_pass_the_diagram_through(self):
         for rel, start, end in (
                 ('skills/artel-analysis/SKILL.md', '### Phase 2: Interview loop', '### Phase 3'),
                 ('skills/artel-generate-vision/SKILL.md', '### Phase 2: Ask', '### Phase 3')):
@@ -307,7 +311,7 @@ class TestPreviews(unittest.TestCase):
                 for phrase in ("beneath that option's label",
                                'the `question` tool has no `preview` field',
                                'a `mermaid` fence stays a `mermaid` fence',
-                               'single-choice questions only', 'as two calls'):
+                               'a monospace wireframe stays a plain block'):
                     self.assertIn(phrase, phase)
 
 
@@ -319,7 +323,7 @@ class TestFreshDispatchState(unittest.TestCase):
     def test_the_interview_transcript_is_durable(self):
         text = flat('skills/artel-analysis/SKILL.md')
         self.assertIn('`.artel/run/<TICKET_ID>/interview.md`', text)
-        self.assertIn("append this batch and the user's answers", text)
+        self.assertIn("append this question and the user's answer", text)
         phase3 = between(text, '### Phase 3: Finalize the PRD', '### Completion')
         self.assertIn('Read the interview transcript at `.artel/run/<TICKET_ID>/interview.md`',
                       phase3)

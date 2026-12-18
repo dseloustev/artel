@@ -128,7 +128,11 @@ End your report with exactly one of:
 
 - `MAJOR_FINDINGS: none`
 - `MAJOR_FINDINGS:` followed by a numbered list — one line per finding: the finding + your proposed
-  correction (or "no correction proposed").
+  correction (or "no correction proposed"), then the finding's sketch on the next lines — a
+  compact diagram of the discrepancy per `${ARTEL_ROOT}/docs/opencode.md` `**Questions.**`: a
+  `mermaid` fence (`flowchart`, `stateDiagram-v2`, `sequenceDiagram`, `classDiagram`, `erDiagram`
+  or `xychart-beta`, about 12 nodes) or a plain monospace wireframe of at most 12 lines of 60
+  columns, with the saved screenshot named beside it when one shows the point.
 
 Or, on preflight failure: `ENV_ERROR: <detail>` (nothing written).
 

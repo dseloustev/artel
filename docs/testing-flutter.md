@@ -142,7 +142,7 @@ Then seed the ticket and run the PRD interview:
 `specs/.current/FLT-1/idea.md` from your description and sets `specs/.current/.active_ticket`
 to `FLT-1`. Running it standalone here exercises the skill on its own; the pipeline's gate 0
 would seed the same file itself (4.5 covers that path).
-`analysis` then explores the project, interviews you in batches of ≤4 questions, and writes
+`analysis` then explores the project, interviews you one question at a time, and writes
 `specs/.current/FLT-1/prd.md` with status `PRD_READY`. Nothing outside `specs/.current/`
 changes.
 

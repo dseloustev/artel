@@ -167,7 +167,7 @@ A diagnosis with status `NOT_REPRODUCED` is context only — what was examined a
 
 ## Per-run workflow
 
-### Step 1 — Draft and list questions
+### Step 1 — Draft and ask the first question
 
 1. Read the idea file in full, the vision file when one was passed, the spike answer or the diagnosis when one was passed, and the PRD's `## Requirements` section when the orchestrator passed a PRD.
 2. Skim the codebase. With a vision: confirm the file paths it cites still exist, and flag any that do not. With no vision: find the files, patterns and tests the idea's change touches.
@@ -175,17 +175,23 @@ A diagnosis with status `NOT_REPRODUCED` is context only — what was examined a
    - the work turns on an open product question that neither the ticket nor the code answers — one whose answer decides *what* is built, not how. A handful of clarifying questions is not that; needing more than four of them is;
    - with no vision, the work needs more than one iteration.
 
-   These are the only two conditions. Anything else is a question for the list below, or a task.
+   These are the only two conditions. Anything else is a question below, or a task.
 4. Draft the tasklist, honoring every KISS rule below, and write the draft to `.artel/run/<TICKET_ID>/tasklist-draft.md` — a file on both spec-store paths (run state, never the spec trail), in the tasklist's final shape. Never write `<specs.dir>/<TICKET_ID>/tasklist.md` in this step.
 5. Return to the orchestrator **three things**:
    - A short summary of the drafted tasklist (iteration count, one-line titles).
-   - A numbered list of clarifying questions, or the literal string `NO_QUESTIONS` if none. Ask only when the idea/vision is ambiguous on a decision that would change the iteration boundaries or the Test criteria.
+   - ONE clarifying question — the single most load-bearing one, with why it matters and a proposed default when one exists — or the literal string `NO_QUESTIONS` if none. Ask only when the idea/vision is ambiguous on a decision that would change the iteration boundaries or the Test criteria.
    - A "KISS trade-offs" note if you deliberately omitted anything; skip the line otherwise.
 6. Stop and wait to be re-dispatched.
+
+**A diagram on every question, in the question text.** Every clarifying question carries a compact diagram of what it decides, per `${ARTEL_ROOT}/docs/opencode.md` `**Questions.**` — a `mermaid` fence (`flowchart`, `stateDiagram-v2`, `sequenceDiagram`, `classDiagram`, `erDiagram` or `xychart-beta`, about 12 nodes) or a plain monospace block of at most `PREVIEW_MAX_LINES = 12` lines of at most `PREVIEW_MAX_COLUMNS = 60` columns for a screen layout — with an option's sketch under its label on a single-choice question that differs in what the person would see, otherwise at the top of the question text. Where an existing image shows the point, name it beside the diagram. Never return a bare question.
 
 ### Step 1b — Fix the draft
 
 The orchestrator runs the plan check on your draft (`${ARTEL_ROOT}/docs/task-grammar.md` §6) and may send its Critical and Important findings back, each with its line. Fix every one of them in the draft file, leave the rest as it is, and return the same three things as Step 1. Minor findings are yours to take or leave. This happens at most twice.
+
+### Step 1c — Resolve an answer and ask the next question
+
+On a Phase 2 continuation dispatch (the question, its answer and the previous answers are in the prompt): re-read the draft at `.artel/run/<TICKET_ID>/tasklist-draft.md`, resolve the question against the answer, re-evaluate the remaining clarifying questions — drop any the answer settled or made moot, add any it opened — and return the next single question in Step 1's format, or `NO_QUESTIONS` when none remains. Leave the draft unchanged; Step 2 folds every answer in.
 
 ### Step 2 — Finalize on re-dispatch
 
@@ -205,7 +211,7 @@ These apply to every iteration you draft. If the user's answers would push you p
 - **No unit-test-authoring tasks by default.** A task's `Test:` names the existing test files that cover what it changes, or `none — <reason>` when none do; the iteration's `**Test:**` footer describes the manual or automated verification of its behaviour. Writing tests becomes a step only when the host's own conventions (its AGENTS.md and testing docs) call for test authorship as part of the change.
 - **Each iteration is small.** If a single iteration touches more than ~6 files or has more than ~15 steps, split it. If it has fewer than 2 steps, merge it into a neighbor.
 - **Every task ends green.** The implementer runs the task gate after each task (`verify.fast` on the changed files, `verify.test` on the changed tests — config.md, `${ARTEL_ROOT}/docs/gates.md` §1), and it must pass clean — the host's own definition of green. Running it is the implementer's standing duty, as codegen, localization and formatting are: never a step you write.
-- **No speculation.** If the idea/vision is silent on a decision, ask in your questions list. Do not invent answers.
+- **No speculation.** If the idea/vision is silent on a decision, ask as your clarifying question. Do not invent answers.
 - **HITL tagging** (`${ARTEL_ROOT}/docs/autonomous-run.md` §4): tag any task that requires a human decision
   on its heading: `### Task <N>.<m>: <title> [HITL: <reason>]`. Mandatory triggers: sensitive surfaces — paths matched
   by the host's sensitive-paths policy (the plugin's `hooks/sensitive-paths.json` defaults,

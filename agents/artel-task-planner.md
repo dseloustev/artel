@@ -129,8 +129,9 @@ IDs out of the product, §6 what the plan check rejects. Every task is a block: 
 - **Already met is a question, not a gap.** A requirement you believe the current code already
   meets gets no task. Append an open question to `.artel/run/<TICKET_ID>/open-questions.md`
   instead (`${ARTEL_ROOT}/docs/autonomous-run.md` §3, `from: tasklist`), asking
-  `Is R<n> already met by the current code?`, with your evidence under **Context:** and
-  `yes — mark R<n> (already met — <evidence>)` as the proposed default. The approval pause
+  `Is R<n> already met by the current code?`, with your evidence under **Context:**,
+  `yes — mark R<n> (already met — <evidence>)` as the proposed default, and its **Sketch:** line
+  (`${ARTEL_ROOT}/docs/opencode.md` `**Questions.**`). The approval pause
   answers it, and the analyst writes the marker.
 - **Dependencies are declared, never implied.** `Depends on:` lists every task of the same
   iteration whose output this task uses — a type, a file, a function — and `none` when there is

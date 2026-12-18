@@ -22,18 +22,22 @@ Read `.artel/config.json`.
 
 ## 2. Interview
 
-the `question` tool, ≤4 questions per round. Pre-select each question's default: the config.md
-default on first run, the current value on Revise. Free-form values (commands, prefixes, globs)
-arrive via the "Other" option.
+Ask one question per `question` tool call, in the order below; read the answer before preparing
+the next, and skip a question an earlier answer settled. Pre-select each question's default: the
+config.md default on first run, the current value on Revise. Free-form values (commands, prefixes,
+globs) arrive via the "Other" option. Every question carries a diagram in its question text per
+`${ARTEL_ROOT}/docs/opencode.md` `**Questions.**` — a compact `mermaid` fence (about 12 nodes) or
+a monospace sketch showing what the answer affects: the config path it writes, the gate it feeds,
+or the before/after it decides. Never ask a bare question.
 
 - **Round 1 — ticket grammar:** `ticket.projectKey` (required — the one key with no meaningful
   default; letters and digits, uppercase canonical) and `ticket.phaseSuffix` (does this project
   split tickets into phases?).
-- **Round 2 — adapters:** `tracker.adapter` (`none` / `github-issues` / `jira-mcp`) and
-  `vcs.adapter` (`github-cli` / `bitbucket-mcp`). When `jira-mcp` or `bitbucket-mcp` is chosen,
-  ask the matching `mcpToolPrefix` in the same round (full prefix including the trailing
-  separator, e.g. `tracker_`) — an empty prefix for these adapters is a configuration
-  error (config.md reading rule 3), so re-ask rather than write one.
+- **Round 2 — adapters:** `tracker.adapter` (`none` / `github-issues` / `jira-mcp`) then
+  `vcs.adapter` (`github-cli` / `bitbucket-mcp`), each its own question. When `jira-mcp` or
+  `bitbucket-mcp` is chosen, ask the matching `mcpToolPrefix` as the next single question (full
+  prefix including the trailing separator, e.g. `tracker_`) — an empty prefix for these adapters
+  is a configuration error (config.md reading rule 3), so re-ask rather than write one.
 - **Round 3 — quality gate and languages:** `verify.commands` (ordered list, one command per
   line; empty = no gate, recorded `skipped`), `verify.fast` (one quick per-edit command, or
   empty; commands may carry a `{files}` token the hooks replace with the changed paths),
@@ -49,8 +53,8 @@ arrive via the "Other" option.
   the `full` route: a review of each task's diff before the next task starts, not only of the
   tasks the planner or a floor routes `full` — one extra reviewer seat per task; the phase
   review runs either way), and a `.artel/sensitive-paths.json` scaffold (a copy of the plugin's default sensitive-paths policy, for projects that want to
-  extend it). Ask follow-up value questions only for the selected ones; everything skipped keeps
-  its inert default. App automation is not one of these keys: each host project carries its own
+  extend it). Ask follow-up value questions one at a time, only for the selected ones; everything
+  skipped keeps its inert default. App automation is not one of these keys: each host project carries its own
   automation skill, and artel configures nothing for it. `verify.surface` is **derived, not hand-typed**: when it is selected — or
   already present on Revise — scan the project's own exclusion settings rather than asking for
   globs: the linter/analyzer's exclusion settings, the formatter's ignore settings where the
@@ -66,7 +70,7 @@ arrive via the "Other" option.
   this project's spec trail? If so, its base URL (e.g. `http://127.0.0.1:8734`, or a hosted
   daemon's `https://` origin)." Empty answer → `knowledge.adapter: "none"`,
   `knowledge.baseUrl: ""`, `knowledge.project: ""`, `knowledge.tokenEnv: ""`. A URL →
-  `adapter: "kartoteka"`, that URL, and two follow-ups in the same round: "Which kartoteka
+  `adapter: "kartoteka"`, that URL, and then two follow-ups, one question at a time: "Which kartoteka
   project does this repository belong to?" — lowercase kebab-case (`^[a-z0-9][a-z0-9-]*$`),
   suggesting the host repo's directory name slugified (e.g. `adguard-wallet`), stored as
   `knowledge.project`; and "Does the daemon require a bearer token (`[auth] enabled = true` in
@@ -87,9 +91,9 @@ arrive via the "Other" option.
   `reviewer.task` / `phase` / `reReview` / `plan` / `deepReview`, the `planner` family
   (`planner.default` as the shared fallback for all the planning work, and the kinds
   `planner.plan` / `tasklist` / `research` / `analysis` on top of it), `pr-description`, and
-  `agents.<name>` for any other agent — and ask for a value only for the sites the person wants
-  to set; every site left unset keeps its inert default and the dispatch inherits the caller's
-  model. An unset `planner.<kind>` resolves `planner.default`; leave both unset and the
+  `agents.<name>` for any other agent — first which sites the person wants to set, then one
+  question per chosen site for its value; every site left unset keeps its inert default and the
+  dispatch inherits the caller's model. An unset `planner.<kind>` resolves `planner.default`; leave both unset and the
   planning dispatch inherits the caller's model like any other. Values are `provider/model`
   with an optional `#variant` — exactly one `/`, no whitespace, at most one `#` with a
   non-empty variant (e.g. `tokenguard/opus-5.5`, `tokenguard/deepseek-flash#xhigh`). Every
@@ -109,7 +113,7 @@ strings; `review.perTask` and `design.figma` are booleans;
 of config.md's `models` section (exactly one `/`, no whitespace, at most one `#` with a
 non-empty variant) — the `planner` family's nested object holds the same value form, so an
 unset `planner.<kind>` resolves `planner.default`;
-MCP-adapter prefixes non-empty; language codes plausible BCP 47. A violation re-asks that round — never write a config that config.md's reading rules
+MCP-adapter prefixes non-empty; language codes plausible BCP 47. A violation re-asks that question — never write a config that config.md's reading rules
 would reject at run start.
 
 ## 4. Write

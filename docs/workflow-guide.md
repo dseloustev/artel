@@ -326,9 +326,9 @@ it to `architectural` until the run is armed (`autonomous-run.md §17`).
   raises mockup discrepancies before requirements are written; no Figma MCP connected → silent
   skip (`autonomous-run.md §13`).
 - *Gate 1 — `PRD_READY`.* [`analysis`](skills-reference.md#analysis) runs the upfront interview
-  — this is the pipeline's designated chatty stage (`autonomous-run.md §1`), asking in batches
-  of up to four questions until the requirements are complete. You see `prd.md` marked
-  status `PRD_READY`.
+  — this is the pipeline's designated chatty stage (`autonomous-run.md §1`), asking one
+  question at a time and reading each answer before preparing the next, until the requirements
+  are complete. You see `prd.md` marked status `PRD_READY`.
 - *Gate 2 — `VISION_READY`.* [`generate-vision`](skills-reference.md#generate-vision) drafts
   `vision.md` and ends with its one wholesale Approve / Request-changes checkpoint.
 - *Gate 3 — plan drafted.* [`researcher`](skills-reference.md#researcher) then
@@ -345,16 +345,17 @@ it to `architectural` until the run is armed (`autonomous-run.md §17`).
   small checkbox tasks and tags any that need a human `[HITL: …]`. You get `tasklist.md` marked
   status `TASKLIST_READY`. (For a phase run, `sync-phases` extracts `phase-<N>/tasks.md` here.)
 
-**THE ONE PAUSE.** In a single `question` tool call, the orchestrator presents: the plan summary,
-the task list with its `[HITL: …]` tags called out, every still-open `open-questions.md` entry
-with its proposed default pre-selected as the "(Recommended)" option, and a note that approval
-also authorizes the run's task and checkpoint commits, and the checkpoint pushes, to `origin`. You **Approve** or
-**Request changes**. On approve, any answer that overrides a default is folded back into the
-plan/tasklist, the questions flip to resolved, and the plan becomes status `PLAN_APPROVED`.
-This is the only mid-pipeline approval — after it, the run goes silent.
+**THE ONE PAUSE.** The orchestrator asks each still-open `open-questions.md` entry first, one at
+a time via the `question` tool (its proposed default pre-selected as the "(Recommended)" option),
+then the approval question in one `question` tool call: the plan summary, the task list with its
+`[HITL: …]` tags called out, and a note that approval also authorizes the run's task and checkpoint
+commits, and the checkpoint pushes, to `origin`. You **Approve** or **Request changes**. On
+approve, any answer that overrides a default is folded back into the plan/tasklist, the questions
+flip to resolved, and the plan becomes status `PLAN_APPROVED`. This is the only mid-pipeline
+approval — after it, the run goes silent.
 
 **Routes at the pause.** On a tasklist written in the task grammar ([task-grammar.md](task-grammar.md)) the
-same interaction lists every task's route — `light`, or `full` with the reasons: the planner's,
+approval question lists every task's route — `light`, or `full` with the reasons: the planner's,
 and any floor (a sensitive path, a HITL tag on a task that reaches outside the spec trail, more
 than five files). Change any of them, down as
 well as up; the change is written into the task's `Route:` line as `— set at approval`.
@@ -527,7 +528,7 @@ what to run next. Run all of these from the host repo root.
 
 2. **PRD only.** *Pre:* `idea.md` exists (or a description file). *Run:*
    `/artel-analysis PROJ-XXXX`. *Produces:* `prd.md` (status `PRD_READY`) after the interview
-   batches. *Next:* `/artel-generate-vision PROJ-XXXX`. See
+   questions, asked one at a time. *Next:* `/artel-generate-vision PROJ-XXXX`. See
    [analysis](skills-reference.md#analysis).
 
 3. **Vision only.** *Pre:* `idea.md` exists; `prd.md` recommended (it warns and drafts from the

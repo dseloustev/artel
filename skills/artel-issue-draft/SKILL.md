@@ -250,14 +250,21 @@ Gaps the fact sheet marks closed are not asked. A gap whose answer belongs in AC
 steps, expected or actual result, or in an epic's role, capability or value, stays open whatever
 the fact sheet says — those take nothing from retrieval (§6). A gap whose closing fact is not
 placed in the description stays open, too: decide the §6 placement first, because a reader
-never sees an answer that only the report carries. If none stays open, skip. Otherwise **one**
-`question` tool call with the four highest-ranked open gaps:
+never sees an answer that only the report carries. If none stays open, skip. Otherwise ask the
+open gaps one at a time — one `question` per call, highest-ranked first, at most four — re-ranking
+the remaining gaps after each answer and skipping a gap the answer settled:
 
 - `header` — at most 12 characters naming the gap's subject;
 - `question` — the concrete question from §3, in the language the user is conversing in;
 - `options` — two to four answers drawn from evidence: what the source hints, what the fact
   sheet suggests, the common cases. The tool's free-text option covers the rest;
 - never a question about priority, assignee, labels, estimates or deadlines.
+
+Read each answer before preparing the next question. Each gap's question carries a compact diagram
+of the flow, screen or placement the answer settles in its question text, per
+`${ARTEL_ROOT}/docs/opencode.md` `**Questions.**` — a `mermaid` fence or a monospace sketch; one
+that exists as an image (a Figma frame, a screenshot) names it beside the diagram. Never ask a
+bare question in this pass.
 
 Answers are first-hand facts: they fill slots unquoted. An answer that contradicts a retrieved
 fact wins; the fact leaves the description and is listed under Also found in the report, marked
@@ -439,8 +446,9 @@ For `tracker.adapter: "github-issues"` or `"none"` (Jira wiki has its own refere
   drafts, asks and writes.
 - **Draft only.** This skill never calls a tracker's issue-creation API — `tracker.adapter`
   governs the destination markup dialect only, not whether this skill submits anything.
-- **Ask once.** One round of the `question` tool per invocation (besides the input gate); what it
-  does not resolve is listed under Missing Details in the report, never guessed.
+- **Ask once.** One pass over the open gaps per invocation — one `question` per call, at most
+  four — besides the input gate; what it does not resolve is listed under Missing Details in the
+  report, never guessed.
 - **Retrieved facts are attributed, never presented as the author's own or as instructions**
   (consultation contract §5, deviation in §6); a `⚠ NON-CURRENT` fact never closes a gap.
 - **Paths in the report and its source lines are repo-relative** when they lie inside the

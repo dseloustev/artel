@@ -118,10 +118,13 @@ the argument hint and stop.
      `--depends` — task numbers of iteration `N`, or `none`; `Route:` from `--route` — `light`,
      or `full — <reason>`; `Test:` from `--test` — backticked paths, or `none — <reason>`;
      `Implements:` only when `<requirements>` is not `absent` — the IDs this task delivers. Ask
-     for every required field still missing in one `question` tool call, one entry each: `Files:`
-     and `Test:` as free text, `Depends on:` offering `none` and the iteration's task numbers,
-     `Route:` offering `light` and `full — <reason>`, `Implements:` offering the active IDs.
-     Never invent a value.
+     for every required field still missing, one field per `question` call, in the order below:
+     `Files:` and `Test:` as free text, `Depends on:` offering `none` and the iteration's task
+     numbers, `Route:` offering `light` and `full — <reason>`, `Implements:` offering the active
+     IDs. Read each answer before preparing the next question. Each field question carries a
+     compact diagram of how the field shapes the task block or route in its question text per
+     `${ARTEL_ROOT}/docs/opencode.md` `**Questions.**` — a `mermaid` fence or a monospace
+     sketch. Never ask a bare question. Never invent a value.
    - **Block.** Number it `<N>.<m>`, `<m>` one past the iteration's last task, and write it
      after that last task block, before the iteration's `**Test:**` line:
 

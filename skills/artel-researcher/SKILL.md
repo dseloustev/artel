@@ -82,6 +82,10 @@ Return:
    - Open questions from the PRD (if any)
    - Your own clarifying questions
 
+   In question mode, per your Question mode rules: return the question restated in one sentence,
+   then the single question the ticket leaves open about the question itself, with your proposed
+   answer and its diagram, or "NO_QUESTIONS".
+
 If there are truly no questions, return "NO_QUESTIONS" in place of the list.
 
 Return control after listing the questions.
@@ -99,8 +103,9 @@ Outside question mode this skill never asks the user (`${ARTEL_ROOT}/docs/autono
 - **Refusal** → report it to the caller and stop.
 - **Questions** → for each, have the agent (in the Phase 3 re-dispatch message) append an entry to
   `.artel/run/<TICKET_ID>/open-questions.md` in the §3 format (`from: researcher`) with a proposed
-  default, then proceed with research **using the proposed defaults**. The questions are bundled at the
-  approval pause by the orchestrator.
+  default and the **Sketch:** line every question carries (`${ARTEL_ROOT}/docs/opencode.md`
+  `**Questions.**`), then proceed with research **using the proposed defaults**. The questions are
+  bundled at the approval pause by the orchestrator.
 
 ### Phase 3: Re-dispatch for Research
 
@@ -115,8 +120,8 @@ Ticket <TICKET_ID>{phase ? ", Phase <PHASE_NUM>" : ""} — **Spec store:** <the 
 Answers/defaults to proceed on:
 [user's answers when the caller supplied them; otherwise: "No user answers available — for every open
 question, append an entry to .artel/run/<TICKET_ID>/open-questions.md (format:
-${ARTEL_ROOT}/docs/autonomous-run.md §3, from: researcher) with your proposed default, then proceed on the
-defaults."]
+${ARTEL_ROOT}/docs/autonomous-run.md §3, from: researcher) with your proposed default and its Sketch
+line, then proceed on the defaults."]
 
 ## Context
 
@@ -156,12 +161,31 @@ the "Question mode" section of its definition.
   `Note: phase argument ignored — a spike answers the ticket's question.`
 - **Phase 1.** No PRD is read or required: the question is the ticket's own, in
   `<specs.dir>/<TICKET_ID>/idea.md`. The agent returns the question restated in one sentence
-  and only what the ticket leaves open about the question itself, each with a proposed answer,
-  or `NO_QUESTIONS`.
+  and the single question the ticket leaves open about the question itself, with its proposed
+  answer, or `NO_QUESTIONS`.
 - **Phase 2.** A spike has no approval pause to bundle questions at, so this is the one mode in
-  which this skill asks: present the returned questions via the `question` tool — at most four,
-  the agent's proposed answer as the first option of each. `NO_QUESTIONS`, or a headless run,
-  proceeds on the proposed answers. Nothing is written to `open-questions.md`.
+  which this skill asks. Repeat until the agent returns `NO_QUESTIONS`:
+
+  1. Present the returned question via the `question` tool — one question entry per call, the
+     agent's proposed answer as the first option. The question's diagram travels in the question
+     text unchanged — the `question` tool has no `preview` field: a `mermaid` fence stays a
+     `mermaid` fence, a monospace block stays plain, and an image the agent named stays beside it.
+  2. Dispatch a fresh `subagent` to the `artel-researcher` agent (model per the dispatch
+     procedure, `${ARTEL_ROOT}/docs/agents.md` `## Models`, site `planner.research`) with the
+     question, the answer and the answers so far, plus the Context block:
+
+     ```
+     - **Knowledge consultation:** <"local-only (--local was passed)" | "enabled">
+     - **Mode:** <"question (--question was passed)" | "research">
+
+     You asked: [question]. User's answer: [answer]. Previous answers: [answers so far]. Resolve
+     this question against the answer, re-evaluate what the ticket still leaves open about the
+     question itself, and return the next single question (same format as Step 1), or
+     NO_QUESTIONS when none remains.
+     ```
+
+  `NO_QUESTIONS`, or a headless run, proceeds on the proposed answers. Nothing is written to
+  `open-questions.md`.
 - **Phase 3.** The agent answers the question instead of documenting the code: the same scan
   and the same consultation of the institutional record, aimed at the question, written to
   `<specs.dir>/<TICKET_ID>/spike.md` with the answer first. `research.md` is not written. An

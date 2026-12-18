@@ -79,9 +79,15 @@ phase-aware PRD with its read fallback (`${ARTEL_ROOT}/docs/ticket-parsing.md` �
 
 ## THE ONE PAUSE — plan+tasklist approval
 
-Present via the `question` tool in one interaction: plan summary, the task list with its `[HITL: …]`
-tags called out, every `Status: open` entry from `.artel/run/<TICKET_ID>/open-questions.md`
-(proposed defaults as the first, "(Recommended)" option each), the plan review's open findings
+Present the approval in one pause. Ask every `Status: open` entry from
+`.artel/run/<TICKET_ID>/open-questions.md` first, one at a time — one `question` tool call per
+entry, its proposed default as the first, "(Recommended)" option — reading each answer before the
+next entry. Each entry's question carries its **Sketch** line from the entry in the question text
+unchanged — the `question` tool has no `preview` field (`${ARTEL_ROOT}/docs/opencode.md`
+`**Questions.**`); draw a compact diagram from the entry's context when it has none. Then present
+the approval question in one `question` tool call (options **Approve** /
+**Request changes**, changes via "Other"): the plan summary, the task list with its `[HITL: …]`
+tags called out, the plan review's open findings
 as their own section — gate 4.2's last check and last `plan-review.md`, Critical and Important
 first, each with where, what and the smallest fix; `none` when nothing is open — plus, when gate
 4.2's requirements read gave
@@ -109,7 +115,7 @@ task cycle — see `tail.md`, `## Checkpoint commits & pushes`, and `## Task com
 - **Request changes** → route feedback to the `artel-planner`/`artel-task-planner` agents (each on its site's model, the
   dispatch procedure — `${ARTEL_ROOT}/docs/agents.md` `## Models`), regenerate, delete
   `.artel/run/<TICKET_ID>/plan-review.md`, run gates 3.5 and 4.2 again, and repeat this pause.
-- **`yolo` only:** skip the `question` tool call — treat every
+- **`yolo` only:** skip every `question` tool call of this pause — treat each
   `.artel/run/<TICKET_ID>/open-questions.md` default as the accepted answer, run the same
   fold-back (the `artel-planner`/`artel-task-planner` agents, the `artel-analyst` for an already-met answer,
   `resolved: "<answer>"` flips, status `PLAN_APPROVED`) and the check after it, and proceed. The
@@ -120,7 +126,7 @@ task cycle — see `tail.md`, `## Checkpoint commits & pushes`, and `## Task com
   exception. Minor findings never stop a `yolo` run; the run-start journal entry lists them.
 
 **Routes at the pause** (`${ARTEL_ROOT}/docs/autonomous-run.md`
-§16.1). The same interaction lists every task's effective route with its reasons, one line each
+§16.1). The approval question lists every task's effective route with its reasons, one line each
 — `2.3 full — declared: money-movement path; floor: sensitive path (payments): src/payments/refund.py`
 — from the parser's rows (`route`, `route_reason`, `route_reasons`, `route_effective`; the
 command the tail's re-mirror runs, without `task_create`), every task `full` when `review.perTask`

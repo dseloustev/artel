@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-18
+
 ### Changed
 
 - **Every batched question gate asks one question at a time.** The PRD interview, the vision

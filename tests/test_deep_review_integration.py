@@ -415,6 +415,109 @@ class TestHandOffScenarios(DeepReviewCase):
         self.assertEqual(data['findings']['by_kind'], {'defect': 0, 'audit': 1})
 
 
+class TestAutopilotHandoff(DeepReviewCase):
+    """The mechanical hand-off the --autopilot skill drives, from decision to queue rows."""
+
+    def setUp(self):
+        super().setUp()
+        self.manifest = self.prepared()
+        self.decision = '.artel/run/{}/deep-review/advisor-r1.md'.format(TICKET)
+
+    def write_decision(self, decision='continue'):
+        if decision == 'continue':
+            actions = (
+                '- [ ] **Task 1 (Critical, behavior): guard the changed line**\n'
+                '  - Reject empty input at the changed line.\n'
+                '  - Findings: DR-001\n'
+                '  - Acceptance criteria:\n'
+                '    - the line rejects empty input\n'
+            )
+            disposition = '- DR-001: fix — config.py:3 trusts input.\n'
+        else:
+            actions = '- none\n'
+            disposition = '- DR-001: defer — product decision.\n'
+        text = (
+            '**Review run:** {run}\n'
+            '**Round:** 1\n'
+            '**Decision:** {decision}\n'
+            '\n'
+            '## Reasoning\n'
+            '\n'
+            'Fix the changed line at its source.\n'
+            '\n'
+            '## Dispositions\n'
+            '\n'
+            '{disposition}\n'
+            '\n'
+            '## Actions\n'
+            '\n'
+            '{actions}'
+        ).format(run=self.manifest['run_id'], decision=decision,
+                 disposition=disposition, actions=actions)
+        path = self.root / self.decision
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+        return self.decision
+
+    def check_advisor(self, round_no=1):
+        return self.cli('check-advisor', '--target', MANIFEST, '--findings', MACHINE,
+                        '--decision', self.decision, '--round', str(round_no))
+
+    def test_a_continue_decision_validates(self):
+        self.write_machine([finding('DR-001')])
+        self.write_report(self.report_text(
+            critical='### DR-001 (Critical): trusts the changed line',
+            tasks_critical=TASK_DR001))
+        self.assertEqual(self.check(summary=self.summary(critical=1)).returncode, 0)
+        self.write_decision()
+        proc = self.check_advisor()
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        data = self.envelope(proc)['data']
+        self.assertEqual((data['decision'], data['actions']), ('continue', 1))
+
+    def test_actions_copied_into_the_fix_section_become_queue_rows(self):
+        self.write_machine([finding('DR-001')])
+        self.write_report(self.report_text(
+            critical='### DR-001 (Critical): trusts the changed line',
+            tasks_critical=TASK_DR001))
+        self.write_decision()
+        self.assertEqual(self.check_advisor().returncode, 0)
+        tasklist = self.root / SPECS / TICKET / 'tasklist.md'
+        tasklist.write_text(
+            '# Tasklist — {}\n\n## Code Review Fixes\n\n'
+            '### deep-review-2026-12-22-autopilot-r1\n\n'
+            '- [ ] **Task 1 (Critical, behavior): guard the changed line**\n'
+            '  - Reject empty input at the changed line.\n'
+            '  - Findings: DR-001\n'
+            '  - Acceptance criteria:\n'
+            '    - the line rejects empty input\n'.format(TICKET),
+            encoding='utf-8')
+        parser = ROOT / 'scripts' / 'tasklist_tasks.py'
+        proc = subprocess.run(
+            [sys.executable, str(parser), '--tasklist', str(tasklist),
+             '--ticket-key', TICKET, '--repo', str(self.root)],
+            cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        data = json.loads(proc.stdout)['data']
+        self.assertEqual(len(data['sections']), 1)
+        section = data['sections'][0]
+        self.assertEqual(section['title'], 'CRF: Code Review Fixes')
+        self.assertEqual(len(section['children']), 1)
+        child = section['children'][0]
+        self.assertEqual(child['status'], 'backlog')
+        self.assertIn('deep-review-2026-12-22-autopilot-r1', child['title'])
+        self.assertIn('Findings: DR-001', child['description'])
+        self.assertIn('Acceptance criteria:', child['description'])
+
+    def test_a_complete_decision_validates_with_no_actions(self):
+        self.write_machine([finding('DR-001')])
+        self.write_decision('complete')
+        proc = self.check_advisor()
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        data = self.envelope(proc)['data']
+        self.assertEqual((data['decision'], data['actions']), ('complete', 0))
+
+
 class TestProtocolWiring(unittest.TestCase):
     """The skill's order and dispatch, pinned where no code path can run."""
 

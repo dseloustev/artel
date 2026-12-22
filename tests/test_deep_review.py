@@ -24,6 +24,15 @@ SCRIPT = ROOT / 'scripts' / 'deep_review.py'
 MANIFEST_REL = 'specs/PROJ-1/deep-review-manifest.json'
 MACHINE_REL = 'specs/PROJ-1/review/machine-report.json'
 REPORT_REL = 'specs/PROJ-1/deep-review.md'
+DECISION_REL = 'specs/PROJ-1/deep-review/advisor-r1.md'
+
+ACTION_DR001 = (
+    '- [ ] **Task 1 (Critical): guard the changed line**\n'
+    '  - Reject empty input at the changed line.\n'
+    '  - Findings: DR-001\n'
+    '  - Acceptance criteria:\n'
+    '    - the line rejects empty input\n'
+)
 
 TASK_DR001 = (
     '- [ ] **Task 1 (Critical): guard the changed line**\n'
@@ -1162,6 +1171,256 @@ class TestCheck(PreparedCase):
         self.write_report(self.canonical_report())
         before = self.git_state() + (self.git('status', '--porcelain').stdout,)
         proc = self.check(summary=self.summary(critical=1, suggestion=1))
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.git_state() + (self.git('status', '--porcelain').stdout,), before)
+
+
+class TestCheckAdvisor(PreparedCase):
+
+    def write_decision(self, text, rel=DECISION_REL):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+        return rel
+
+    def decision_text(self, decision='continue', round_no=1, dispositions=None,
+                      actions=None, reasoning='Fix the changed line at its source.',
+                      run_id=None):
+        if dispositions is None:
+            dispositions = '- DR-001: fix — the changed line trusts input.\n'
+        if actions is None:
+            actions = ACTION_DR001 if decision == 'continue' else '- none\n'
+        return (
+            '**Review run:** {run_id}\n'
+            '**Round:** {round_no}\n'
+            '**Decision:** {decision}\n'
+            '\n'
+            '## Reasoning\n'
+            '\n'
+            '{reasoning}\n'
+            '\n'
+            '## Dispositions\n'
+            '\n'
+            '{dispositions}\n'
+            '\n'
+            '## Actions\n'
+            '\n'
+            '{actions}'
+        ).format(run_id=self.run_id if run_id is None else run_id, round_no=round_no,
+                 decision=decision, reasoning=reasoning, dispositions=dispositions,
+                 actions=actions)
+
+    def advisor_check(self, round_no=1, decision=DECISION_REL):
+        return self.cli('check-advisor', '--target', MANIFEST_REL, '--findings', MACHINE_REL,
+                        '--decision', decision, '--round', str(round_no))
+
+    def actionable_machine(self):
+        return self.write_machine(self.canonical_findings())
+
+    def test_a_continue_decision_validates(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text())
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        envelope = self.envelope(proc)
+        self.assertTrue(envelope['ok'])
+        data = envelope['data']
+        self.assertEqual(data['decision'], 'continue')
+        self.assertEqual(data['round'], 1)
+        self.assertEqual(data['actions'], 1)
+        self.assertEqual(data['dispositions'], {'fix': 1, 'defer': 0, 'reject': 0})
+        self.assertEqual(data['path'], DECISION_REL)
+
+    def test_a_complete_decision_with_a_deferral_validates(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            decision='complete',
+            dispositions='- DR-001: defer — needs a product decision.\n',
+            actions='- none\n'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.envelope(proc)['data']['decision'], 'complete')
+
+    def test_an_escalate_decision_validates(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            decision='escalate',
+            dispositions='- DR-001: reject — premise is wrong for this host.\n',
+            actions='- none\n'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.envelope(proc)['data']['decision'], 'escalate')
+
+    def test_a_later_round_may_mark_a_previously_fixed_finding_fix(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            decision='complete',
+            round_no=2,
+            dispositions='- DR-001: fix — fixed and verified in round 1.\n',
+            actions='- none\n'))
+        proc = self.advisor_check(round_no=2)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+
+    def test_a_round_one_complete_cannot_mark_a_fix_without_an_action(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            decision='complete',
+            dispositions='- DR-001: fix — claimed fixed without an action.\n',
+            actions='- none\n'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        errors = '\n'.join(self.envelope(proc)['errors'])
+        self.assertIn('round-1 complete', errors)
+
+    def test_missing_actionable_disposition_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(dispositions='- none\n'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('no disposition for actionable finding DR-001',
+                      '\n'.join(self.envelope(proc)['errors']))
+
+    def test_fix_disposition_without_action_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(actions='- none\n'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('has no action in this decision',
+                      '\n'.join(self.envelope(proc)['errors']))
+
+    def test_action_referencing_a_rejected_finding_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            dispositions='- DR-001: reject — not a real defect.\n',
+            actions=ACTION_DR001))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('not fix', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_action_without_findings_line_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            actions=ACTION_DR001.replace('  - Findings: DR-001\n', '')))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('exactly one Findings', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_action_without_acceptance_criteria_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            actions=ACTION_DR001.replace('  - Acceptance criteria:\n', '')))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('no Acceptance criteria', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_checked_action_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            actions=ACTION_DR001.replace('- [ ]', '- [x]')))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('checked task', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_unknown_disposition_finding_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            dispositions='- DR-001: fix — real.\n- DR-999: reject — no such finding.\n'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('unknown finding DR-999', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_duplicate_disposition_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(
+            dispositions='- DR-001: fix — real.\n- DR-001: defer — again.\n'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('more than once', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_round_mismatch_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(round_no=2))
+        proc = self.advisor_check(round_no=1)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('does not match round 1', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_review_run_mismatch_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(run_id='00000000-0000-0000-0000-000000000000'))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('does not match the target run',
+                      '\n'.join(self.envelope(proc)['errors']))
+
+    def test_missing_section_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text().replace('## Reasoning\n', ''))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('missing the ## Reasoning section',
+                      '\n'.join(self.envelope(proc)['errors']))
+
+    def test_unrecognized_section_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text() + '\n## Notes\nmore\n')
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('unrecognized section: ## Notes',
+                      '\n'.join(self.envelope(proc)['errors']))
+
+    def test_empty_reasoning_is_rejected(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text(reasoning=''))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('## Reasoning is empty', '\n'.join(self.envelope(proc)['errors']))
+
+    def test_a_grouped_action_can_reference_several_findings(self):
+        self.write_machine([
+            finding('DR-001', priority='Critical', file='src/app.py', line=10),
+            finding('DR-002', priority='Warning', file='src/app.py', line=12),
+        ])
+        action = (
+            '- [ ] **Task 1 (Critical, behavior): validate the input path**\n'
+            '  - Validate both changed lines together.\n'
+            '  - Findings: DR-001, DR-002\n'
+            '  - Acceptance criteria:\n'
+            '    - both lines reject empty input\n'
+        )
+        self.write_decision(self.decision_text(
+            dispositions=('- DR-001: fix — trusts input.\n'
+                          '- DR-002: fix — same root cause.\n'),
+            actions=action))
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.envelope(proc)['data']['dispositions']['fix'], 2)
+
+    def test_empty_decision_file_is_exit_two_empty_input(self):
+        self.actionable_machine()
+        self.write_decision('')
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn('empty_input', proc.stderr)
+        self.assertFalse(self.envelope(proc)['ok'])
+
+    def test_missing_decision_file_is_exit_two(self):
+        self.actionable_machine()
+        proc = self.advisor_check(decision='specs/PROJ-1/deep-review/absent.md')
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn('cannot read the advisor decision', proc.stderr)
+
+    def test_invalid_machine_report_is_exit_two(self):
+        self.write_machine([finding('DR-001')], completeness='partial')
+        self.write_decision(self.decision_text())
+        proc = self.advisor_check()
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn('the machine report is invalid', proc.stderr)
+
+    def test_check_advisor_does_not_mutate_git_state(self):
+        self.actionable_machine()
+        self.write_decision(self.decision_text())
+        before = self.git_state() + (self.git('status', '--porcelain').stdout,)
+        proc = self.advisor_check()
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.git_state() + (self.git('status', '--porcelain').stdout,), before)
 

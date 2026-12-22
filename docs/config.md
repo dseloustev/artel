@@ -795,7 +795,8 @@ A hypothetical TypeScript project tracked in Jira, shipped through GitHub:
       },
       "pr-description": "tokenguard/sonnet-5",
       "agents": {
-        "qa": "tokenguard/sonnet-5"
+        "qa": "tokenguard/sonnet-5",
+        "advisor": "tokenguard/opus-5.5"
       }
     }
   },

@@ -234,6 +234,22 @@ class TestCollaborativeReviewerSite(ResolverCase):
         self.assertEqual(out['error']['kind'], 'invalid_config')
 
 
+class TestAdvisorSite(ResolverCase):
+    """The advisor resolves through the generic `agents.<name>` site."""
+
+    def test_a_configured_advisor_model_resolves(self):
+        self.write_config({'models': {'opencode': {'agents': {
+            'advisor': 'p/advisor'}}}})
+        code, out = self.resolve('agents.advisor')
+        self.assertEqual(code, 0)
+        self.assertEqual(out['data'], {'site': 'agents.advisor', 'model': 'p/advisor'})
+
+    def test_an_unset_advisor_model_is_null(self):
+        self.write_config({'models': {'opencode': {'reviewer': {'deepReview': 'p/deep'}}}})
+        code, out = self.resolve('agents.advisor')
+        self.assertEqual((code, out['data']['model']), (0, None))
+
+
 class TestPlannerFamily(ResolverCase):
     """`planner.<kind>` resolves the kind, then the family's `default`, then null."""
 

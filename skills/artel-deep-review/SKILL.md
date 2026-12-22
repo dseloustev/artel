@@ -1,16 +1,27 @@
 ---
 name: artel-deep-review
-description: "Review a branch once with the whole-branch reviewer, write deep-review.md, and offer to work its fixes"
-argument-hint: "[ticket-id] [branch] [pr-link] [--local]"
+description: "Review a branch once with the whole-branch reviewer, write deep-review.md, and offer to work its fixes — or let the advisor drive bounded auto-fix rounds with --autopilot"
+argument-hint: "[ticket-id] [branch] [pr-link] [--local] [--autopilot]"
 ---
 
 This skill is a multi-step orchestrator — run the steps in order. It dispatches the
 `artel-reviewer` agent once, never judges the review itself, and never edits the reviewer's
 output. The checker in Step 3b is its only judge.
 
+With `--autopilot`, after that validation it dispatches `artel-advisor` for bounded decision
+rounds (Step 6): the advisor triages the validated findings, chooses fixes or defers them with
+reasons, and says when the review is complete. The reviewer still runs once; the advisor never
+edits code.
+
 `--local` flag: record nothing in the kartoteka task queue — the fix tasks still land in the
 tasklist file. It is the same meaning the flag has in `run-reviewer`. It may appear in any
 position — strip it before reading `$0`, `$1`, `$2`, and remember that it was passed.
+
+`--autopilot` flag: opt in to the advisor loop in Step 6. It may appear in any position — strip
+it before reading `$0`, `$1`, `$2`, and remember that it was passed. With it, Step 4's apply
+question is skipped: the advisor decides each round and the skill never asks the user. The loop
+is bounded by `MAX_AUTOPILOT_ROUNDS = 10`, never commits, pushes or opens a pull request, and
+still requires a human's approval before merging a dangerous change.
 
 The artifact contract — the pinned target, the machine report's schema, the report's exact
 metadata, finding IDs and task format, the verification records and the completeness rules — is
@@ -28,7 +39,7 @@ line of `<specs.dir>/.active_ticket`; if no identifier is available, display the
 terminate:
 ```
 Error: No ticket key provided and <specs.dir>/.active_ticket is missing.
-Usage: /artel-deep-review <ticket-id> [branch] [pr-link] [--local]
+Usage: /artel-deep-review <ticket-id> [branch] [pr-link] [--local] [--autopilot]
 ```
 
 `deep-review` is ticket-wide only: `PHASE_NUM` is parsed for input compatibility (so a
@@ -333,6 +344,10 @@ If `c` and `w` are both `0`, display `Nothing to apply.` — with the dangerous-
 human-approval sentence above it when the flag is set, never the bare sentence on a dangerous
 change — and terminate. (A partial review never reaches this step — Step 3b stopped on its gaps.)
 
+When `--autopilot` was passed, do not ask the question below: go to Step 6 instead. The advisor
+decides which findings to work and when the review is done; the dangerous-change line above is
+still displayed and its human-approval requirement still applies.
+
 Otherwise ask via the `question` tool which fixes to work. Offer only the options that have rows,
 using the validated `data.tasks` counts:
 
@@ -343,6 +358,8 @@ using the validated `data.tasks` counts:
 - **Not now** — display `Fixes are in <specs.dir>/<TICKET_ID>/deep-review.md; re-run /artel-deep-review <TICKET_ID> to apply them later.` and terminate.
 
 ## Step 5: Apply
+
+Run this step without `--autopilot`.
 
 1. Copy the checkbox items of the chosen `### Tasks` block(s) from `deep-review.md` — not their
    `### Tasks` heading — under `## Code Review Fixes` in the ticket-wide
@@ -406,12 +423,135 @@ using the validated `data.tasks` counts:
    When `data.dangerous.is_dangerous` is true, add:
    `A human must review and approve this branch before merge.`
 
+## Step 6: Autopilot loop (`--autopilot` only)
+
+Reached only when `--autopilot` was passed, Step 3b validated a complete review, and Step 4
+found `data.tasks.Critical > 0` or `data.tasks.Warning > 0` (the zero-actionable case already
+ended with `Nothing to apply.`). No `question` tool is called in this step.
+
+`MAX_AUTOPILOT_ROUNDS = 10`; `ROUND` starts at `1`. `ADVISOR_RETRY_USED` resets to `false` at
+the start of each round. Carry the earlier decision record paths, the implementer report paths
+and the verify results into each later round.
+
+### 6.1 Dispatch the advisor
+
+Resolve the model per the dispatch procedure, `${ARTEL_ROOT}/docs/agents.md` `## Models`, site
+`agents.advisor` (`python3 ${ARTEL_ROOT}/scripts/models.py resolve --site agents.advisor`), and
+pass a non-null value as the `subagent` call's `model`; a resolver exit `2` is reported and stops
+the run. Use the `subagent` tool with the `artel-advisor` agent, description `"Advise deep
+review round <ROUND> for <TICKET_ID>"`, and a prompt that starts:
+
+    Run the deep-review **advisor** decision step for round <ROUND> of at most
+    MAX_AUTOPILOT_ROUNDS = 10.
+
+The prompt passes:
+- `TICKET_ID`, the **Spec store:** decision from Step 2a verbatim, and the read-only paths:
+  `.artel/run/<TICKET_ID>/deep-review/target.json` (run `<RUN_ID>`, branch `<BRANCH>`, base
+  `<BASE>`, head `<HEAD>`, merge-base `<MERGE_BASE>`),
+  `.artel/run/<TICKET_ID>/deep-review/machine.json`,
+  `<specs.dir>/<TICKET_ID>/deep-review.md`, and the ticket-wide tasklist
+  `<specs.dir>/<TICKET_ID>/tasklist.md`.
+- The decision path to write: `.artel/run/<TICKET_ID>/deep-review/advisor-r<ROUND>.md`.
+- The contract `${ARTEL_ROOT}/docs/deep-review.md` §7 — the exact decision record format,
+  dispositions and action task fields.
+- For rounds after `ROUND` 1: every earlier decision record path, the implementer `Report:`
+  paths from the previous round, the previous round's `verify.commands` result (including the
+  quoted failure output when it failed), and the instruction to inspect the current working
+  tree (`git diff <HEAD>` and the changed files) because the earlier actions are uncommitted.
+- A reminder that the advisor writes only the decision record — never product code, the review
+  report, the machine report or the tasklist — and returns one line
+  `Advisor round <ROUND>: <decision> — <decision path>`.
+
+Wait for the agent to complete, then validate the record.
+
+### 6.2 Validate the decision
+
+Run from the checkout root:
+
+    python3 ${ARTEL_ROOT}/scripts/deep_review.py check-advisor \
+      --target .artel/run/<TICKET_ID>/deep-review/target.json \
+      --findings .artel/run/<TICKET_ID>/deep-review/machine.json \
+      --decision .artel/run/<TICKET_ID>/deep-review/advisor-r<ROUND>.md \
+      --round <ROUND>
+
+The exit code decides, exactly as Step 3b's checker. On `0`, call the envelope's `data` `adv`
+for the rest of the loop (`adv.decision`, `adv.actions`, `adv.dispositions`, `adv.path`); `data`
+from Step 3b stays the validated review summary (`data.counts`, `data.tasks`, `data.dangerous`).
+- `0` — valid. Use `adv` — never the agent's prompt line — as the round's decision and counts.
+- `1` — invalid. When `ADVISOR_RETRY_USED` is false, set it true, re-dispatch the same advisor
+  once with the same prompt and model plus the checker's `errors` verbatim, and run the checker
+  once more; when it is already consumed, display the errors and terminate. Never edit the
+  decision record yourself.
+- `2` — unprocessable input (an empty record, unreadable files, an invalid manifest or machine
+  report). Display the `deep_review.py: <reason>` line and terminate; never retry it.
+
+Display `Advisor round <ROUND>: <adv.decision> — <adv.path>`, with the validated action count
+and dispositions when `continue`.
+
+### 6.3 Act on the decision
+
+- **`complete`** — report:
+  ```
+  Autopilot review for <TICKET_ID>:
+  - Decision: complete (round <ROUND>)
+  - Advisor record: <adv.path>
+  - Dangerous change: <data.dangerous.summary>
+  Re-run /artel-deep-review <TICKET_ID> after committing the fixes to re-review the branch.
+  ```
+  When `data.dangerous.is_dangerous` is true, add
+  `A human must review and approve this branch before merge.` Terminate.
+- **`escalate`** — display the advisor decision record path and that autopilot stopped for a
+  decision; report the same summary block with `Decision: escalate (round <ROUND>)` and
+  `Advisor record: <adv.path>`, including the dangerous-change line and the human-approval
+  sentence when the flag is set, and terminate without applying actions.
+- **`continue`** — apply the validated action tasks:
+  1. Copy the checkbox items from `## Actions` in the decision record — not the heading — into
+     `## Code Review Fixes` in the ticket-wide `<specs.dir>/<TICKET_ID>/tasklist.md` using
+     Step 5 step 1's procedure (including creating a missing file, `artifact_patch` on the
+     kartoteka path, renumbering `Task N` to continue from the highest number already under
+     `## Code Review Fixes`, preserving a `(behavior)` marker, and a block reading `- none`
+     copying nothing). Use the source heading
+     `### deep-review-<YYYY-MM-DD>-autopilot-r<ROUND>` (from `date +%F`), with the `-2`,
+     `-3`, … suffix when it is already present. Display the appended count.
+  2. Record the appended tasks in the task queue exactly as Step 5 step 2 (`--local` skips it;
+     files path first, kartoteka path second; surface warnings; exit `2` or a `Rejected:` line
+     naming `kartoteka project add` displays and continues). Keep the batch count for the final
+     report.
+  3. For each appended task in order, run Step 5 step 3: invoke the `artel-implementer` skill
+     with `<TICKET_ID>` (plus `--local` when this run was invoked with it), naming
+     `## Code Review Fixes`. On a `HITL:` or `DEVIATION` return, or an aborted task, stop the
+     loop and report it; the remaining tasks stay unchecked for the user to decide.
+  4. Run `verify.commands` once more, exactly as in Step 2d (`passed`, `failed` with the quoted
+     output, or `skipped` — an empty list is `skipped`, never green). Record the result for the
+     next round; a failure is not terminated on by itself, because the next advisor round
+     decides what to do with it.
+  5. If `<ROUND>` has reached `MAX_AUTOPILOT_ROUNDS = 10`, stop and report the cap with the
+     remaining findings and fix tasks; otherwise set `ROUND = ROUND + 1`,
+     `ADVISOR_RETRY_USED = false`, add the decision record to the carried paths, and return to
+     Step 6.1.
+
+Report for a stopped loop:
+```
+Autopilot review for <TICKET_ID>:
+- Decision: <complete|escalate|cap reached|stopped:<reason>> (round <ROUND>)
+- Advisor record: <adv.path>
+- Fix tasks appended: <count>
+- Fix tasks completed: <checked count> of <count>
+- Quality gate: <passed | failed | skipped>
+- Dangerous change: <data.dangerous.summary>
+Re-run /artel-deep-review <TICKET_ID> after committing the fixes to re-review the branch.
+```
+When `data.dangerous.is_dangerous` is true, add
+`A human must review and approve this branch before merge.`
+
 ## Rules
 
 - **Orchestrator only.** This skill never reads the diff, never judges code, and never writes a
   review. The checker is the judge; the counts it validates are the counts this skill uses.
   Copying task blocks between two files under `<specs.dir>` is the only text it moves, and the
-  rows Step 5 records are its only writes to kartoteka.
+  rows Step 5 records are its only writes to kartoteka. In `--autopilot` it routes the validated
+  advisor decision — validated by `deep_review.py check-advisor` — and never edits the decision
+  record itself.
 - **The pin is the target.** A branch that is not checked out stops the run with the worktree
   instruction; the skill never retargets, never checks out, never fetches, and never reviews a
   tree the manifest does not pin.
@@ -421,8 +561,14 @@ using the validated `data.tasks` counts:
   dispatch is allowed only as the run's single artifact retry — Step 3a's missing artifact or
   Step 3b's invalid artifact, whichever fires first claims `ARTIFACT_RETRY_USED` — so the run
   accepts at most two reviewer attempts. There is no second reviewer and no merged summary. The
-  whole-branch review before a pull request is this skill's only seat.
-- **No inline correction** — an invalid artifact is corrected by the reviewer or not at all.
+  whole-branch review before a pull request is this skill's only seat. With `--autopilot`,
+  `artel-advisor` is a decision seat only — never a second reviewer; it writes decision records
+  validated by `deep_review.py check-advisor`, is dispatched by the orchestrator on site
+  `agents.advisor`, and never edits product code, the report or the machine report. The loop is
+  capped at `MAX_AUTOPILOT_ROUNDS = 10` and never commits, pushes, opens a pull request or asks
+  the user.
+- **No inline correction** — an invalid artifact is corrected by the reviewer (or, in the
+  autopilot loop, the advisor) or not at all.
 - **The dangerous-change flag is computed, not judged.** `prepare` derives it from the effective
   sensitive-paths policy; neither the reviewer nor this skill classifies it. A dangerous change
   still gets its fixes applied, but it needs a human's approval before merge, and the report says

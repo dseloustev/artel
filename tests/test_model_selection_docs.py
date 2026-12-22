@@ -169,6 +169,7 @@ class TestTheDispatchProcedure(unittest.TestCase):
         'skills/artel-researcher/SKILL.md': ('planner.research', 2),
         'skills/artel-figma-analysis/SKILL.md': ('planner.research', 2),
         'skills/artel-issue-draft/SKILL.md': ('planner.research', 1),
+        'skills/artel-deep-review/SKILL.md': ('agents.advisor', 1),
     }
 
     def citation_forms(self, site):
@@ -210,7 +211,8 @@ class TestPinnedDefaults(unittest.TestCase):
     """No agent carries a frontmatter model tier: the dispatcher resolves the site."""
 
     def test_the_agents_declare_no_model_tier(self):
-        for rel in ('agents/artel-implementer.md', 'agents/artel-reviewer.md'):
+        for rel in ('agents/artel-implementer.md', 'agents/artel-reviewer.md',
+                    'agents/artel-advisor.md'):
             self.assertNotRegex(frontmatter(rel), r'(?m)^model:')
 
     def test_run_reviewer_takes_a_model_flag(self):

@@ -38,6 +38,23 @@ class TestSkill(unittest.TestCase):
         self.assertEqual(1, len(hints))
         self.assertIn('--local', hints[0])
 
+    def test_argument_hint_carries_autopilot(self):
+        hints = [ln for ln in self.text.splitlines() if ln.startswith('argument-hint:')]
+        self.assertEqual(1, len(hints))
+        self.assertIn('--autopilot', hints[0])
+
+    def test_autopilot_dispatches_the_advisor_and_its_checker(self):
+        for phrase in ('artel-advisor', 'check-advisor', 'MAX_AUTOPILOT_ROUNDS = 10',
+                       'agents.advisor', '--autopilot', 'advisor-r<ROUND>.md'):
+            with self.subTest(phrase):
+                self.assertIn(phrase, self.text)
+
+    def test_autopilot_never_asks_in_the_loop(self):
+        step6 = self.text.split('## Step 6:')[1].split('## Rules')[0]
+        self.assertIn('No `question` tool is called in this step', step6)
+        self.assertNotIn('ask via the `question` tool', step6)
+        self.assertIn('never commits, pushes or opens a pull request', self.text)
+
     def test_dispatches_one_reviewer_to_the_ticket_document(self):
         self.assertIn('the `artel-reviewer` agent', self.text)
         self.assertNotIn('artel-review-forecaster', self.text)
@@ -106,6 +123,33 @@ class TestReviewer(unittest.TestCase):
                 self.assertNotIn(phrase, self.text)
 
 
+class TestAdvisor(unittest.TestCase):
+    """The advisor is a decision seat, not a second reviewer."""
+
+    def setUp(self):
+        self.text = read('agents/artel-advisor.md')
+        self.flat = ' '.join(self.text.split())
+
+    def test_it_is_a_subagent_without_a_model_tier(self):
+        self.assertTrue(self.text.startswith('---\n'))
+        frontmatter = self.text.split('---', 2)[1]
+        self.assertIn('mode: subagent', frontmatter)
+        self.assertIn('description:', frontmatter)
+        self.assertNotRegex(frontmatter, r'(?m)^model:')
+
+    def test_it_points_at_the_decision_contract(self):
+        for phrase in ('docs/deep-review.md', '## Reasoning', '## Dispositions',
+                       '## Actions', 'Findings:', 'Acceptance criteria:',
+                       'Advisor round <N>'):
+            with self.subTest(phrase):
+                self.assertIn(phrase, self.flat)
+
+    def test_it_stays_read_only_and_does_not_spawn_helpers(self):
+        self.assertIn('never edit product code', self.flat)
+        self.assertIn('No subagents', self.flat)
+        self.assertIn('never commit, push', self.flat)
+
+
 class TestMirrorHook(unittest.TestCase):
 
     def test_mirrored_set_names_the_file_and_not_the_old(self):
@@ -168,7 +212,7 @@ class TestRetiredNames(unittest.TestCase):
 
     def test_crew_doc_and_router_know_the_skill(self):
         self.assertNotIn('review-forecaster', read('docs/agents.md'))
-        self.assertIn('/artel-deep-review <ticket> [branch] [pr-link] [--local]',
+        self.assertIn('/artel-deep-review <ticket> [branch] [pr-link] [--local] [--autopilot]',
                       read('skills/artel-using-artel/SKILL.md'))
 
     def test_reviewer_no_longer_calls_it_a_dual_pass(self):

@@ -516,6 +516,36 @@ class TestProtocolWiring(unittest.TestCase):
     def test_the_checker_is_not_semantic_truth(self):
         self.assertIn('never that a finding is true', self.flat)
 
+    def test_autopilot_routes_step_four_to_the_advisor_loop(self):
+        step4 = self.flat.split('## Step 4:')[1].split('## Step 5:')[0]
+        self.assertIn('When `--autopilot` was passed, do not ask the question below: go to '
+                      'Step 6 instead.', step4)
+        self.assertIn('## Step 6: Autopilot loop (`--autopilot` only)', self.flat)
+
+    def test_autopilot_wiring_names_the_contract_checker_and_model_site(self):
+        step6 = self.flat.split('## Step 6:')[1].split('## Rules')[0]
+        for phrase in ('artel-advisor', 'agents.advisor', 'deep_review.py check-advisor',
+                       'adv.decision', 'adv.actions', 'adv.dispositions', 'adv.path',
+                       'MAX_AUTOPILOT_ROUNDS = 10',
+                       '### deep-review-<YYYY-MM-DD>-autopilot-r<ROUND>'):
+            with self.subTest(phrase):
+                self.assertIn(phrase, step6)
+
+    def test_autopilot_has_no_commit_push_or_question_in_the_loop(self):
+        step6 = self.flat.split('## Step 6:')[1].split('## Rules')[0]
+        self.assertIn('No `question` tool is called in this step.', step6)
+        self.assertIn('never commits, pushes or opens a pull request', self.flat)
+
+    def test_the_decision_record_contract_is_single_homed(self):
+        contract = flat(read(CONTRACT))
+        for phrase in ('## 7. The autopilot decision record',
+                       'deep_review.py check-advisor', 'advisor-r<N>.md',
+                       '**Decision:**', '## Reasoning', '## Dispositions', '## Actions',
+                       'Findings: DR-NNN', 'never proves that a disposition or action is '
+                       'semantically right'):
+            with self.subTest(phrase):
+                self.assertIn(phrase, contract)
+
 
 class TestReviewerWiring(unittest.TestCase):
     """The reviewer's bounded documentation pass and the deep-review output."""
@@ -645,6 +675,13 @@ class TestOpenCodeBuild(unittest.TestCase):
         text = flat((self.root / 'skills' / 'artel-deep-review' / 'SKILL.md')
                     .read_text(encoding='utf-8'))
         self.assertIn('/scripts/models.py resolve --site reviewer.deepReview', text)
+
+    def test_the_baked_skill_carries_the_advisor_checker_and_site(self):
+        text = flat((self.root / 'skills' / 'artel-deep-review' / 'SKILL.md')
+                    .read_text(encoding='utf-8'))
+        self.assertIn('/scripts/deep_review.py check-advisor', text)
+        self.assertIn('/scripts/models.py resolve --site agents.advisor', text)
+        self.assertTrue((self.root / 'agents' / 'artel-advisor.md').is_file())
 
 
 if __name__ == '__main__':

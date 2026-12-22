@@ -907,7 +907,8 @@ class TestReadersAudit(unittest.TestCase):
     # `grep -rlE 'tasklist\.md|tasks\.md|checkbox|- \[ \]|first incomplete' agents skills/*/SKILL.md
     # docs/*.md README.md`, each hit read and ruled on in plan 3, Task 4.
     AUDITED = {
-        'README.md', 'agents/artel-implementer.md', 'agents/artel-planner.md', 'agents/artel-qa.md',
+        'README.md', 'agents/artel-advisor.md', 'agents/artel-implementer.md',
+        'agents/artel-planner.md', 'agents/artel-qa.md',
         'agents/artel-researcher.md', 'agents/artel-reviewer.md',
         'agents/artel-task-planner.md', 'agents/artel-tasklist-writer.md', 'agents/artel-tech-writer.md',
         'agents/artel-validator.md', 'docs/autonomous-run.md', 'docs/config.md', 'docs/design.md',

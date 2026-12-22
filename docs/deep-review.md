@@ -2,9 +2,11 @@
 
 *Status: draft v0.1 · 2026-10-13*
 
-`deep-review` reviews a branch once and offers its fixes. One `reviewer` dispatch writes two
-artifacts — the ticket's `deep-review.md` and a machine report — and `scripts/deep_review.py`
-pins the target they are judged against and validates them before any fix is offered. This
+`deep-review` reviews a branch once and offers its fixes — or, with `--autopilot`, lets an
+advisor triage the validated findings and drive bounded action rounds. One `reviewer` dispatch
+writes two artifacts — the ticket's `deep-review.md` and a machine report — and
+`scripts/deep_review.py` pins the target they are judged against and validates them before any
+fix is offered. This
 document is the single home of that contract: the pinned manifest, the machine report's schema,
 the report's exact metadata, finding IDs and task format, and the verification and completeness
 rules. The steps live in [skills/artel-deep-review/SKILL.md](../skills/artel-deep-review/SKILL.md); the
@@ -376,3 +378,97 @@ reviewer's, and the reader's judgement.
   report, `empty_input`) and checkout drift are never retried.
 - Accepted audits never count and never become tasks; repository findings stay pre-existing
   issues; a `Suggestion` never becomes a task.
+- With `--autopilot`, the validated report is not offered through the question tool: the skill
+  runs the bounded advisor loop in §7 instead.
+
+## 7. The autopilot decision record (`--autopilot`)
+
+`--autopilot` is opt-in. After `deep_review.py check` returns exit `0` for a complete review with
+at least one actionable finding, the skill skips the Step 4 apply question and runs bounded
+advisor rounds (`MAX_AUTOPILOT_ROUNDS = 10`): dispatch `artel-advisor` (config site
+`agents.advisor`), validate its decision record with `deep_review.py check-advisor`, then either
+stop (`complete` or `escalate`) or copy the decision's `## Actions` tasks under
+`## Code Review Fixes`, run `artel-implementer` for each, run `verify.commands`, and dispatch the
+advisor again. The reviewer is still dispatched once: the advisor decides from the validated
+review and evidence, never edits code, and is never a second reviewer. The loop never asks the
+user, commits, pushes or opens a pull request; a dangerous change still requires a human's
+approval before merge. Re-reviewing the new working tree is a fresh invocation after the fixes
+are committed, because a deep-review target is pinned to committed SHAs and `prepare` refuses
+pending source changes.
+
+### Decision record
+
+Path: `.artel/run/<TICKET_ID>/deep-review/advisor-r<N>.md` — local run evidence, a file on both
+spec-store paths, with no document header. It opens with three metadata lines, each exactly once:
+
+```markdown
+**Review run:** 6f9c2d1e-4b3a-4c8d-9e0f-1a2b3c4d5e6f
+**Round:** 1
+**Decision:** continue
+
+## Reasoning
+
+Fix DR-001 at the root rather than at the call site; the alternative leaves the same failure
+path open. Scope: the one changed module. Leave the pre-existing issue for its own ticket.
+
+## Dispositions
+
+- DR-001: fix — the changed default is trusted without validation.
+- DR-002: reject — the doc line is already correct in the pinned head.
+
+## Actions
+
+- [ ] **Task 1 (Critical, behavior): guard the changed line**
+  - Reject empty input at the changed line.
+  - Findings: DR-001
+  - Acceptance criteria:
+    - the line rejects empty input
+```
+
+| Field | Rule |
+|---|---|
+| `**Review run:**` | equals the target manifest's `run_id` |
+| `**Round:**` | a positive integer equal to the `--round` argument |
+| `**Decision:**` | `continue`, `complete` or `escalate` |
+| `## Reasoning` | non-empty prose: recommendation, reasoning, trade-offs, scope and order, what to leave out |
+| `## Dispositions` | one bullet `- DR-NNN: fix\|defer\|reject — <reason>` per finding; every actionable finding (diff defect, Critical or Warning) exactly once; other known finding ids may be listed too; `- none` only when there is no actionable finding |
+| `## Actions` | only `continue` lists action tasks; `complete` and `escalate` read `- none` |
+
+The three `##` sections are `## Reasoning`, `## Dispositions` and `## Actions`, each exactly
+once; any other `##` section is an error.
+
+An action task is one checkbox item under `## Actions`:
+
+- `- [ ] **Task N (<Priority>[, behavior]): <title>**`, numbered `1..N` within the section,
+  unchecked; no nested checkbox.
+- Its indented body is non-empty, carries `Acceptance criteria:`, and carries exactly one
+  `Findings: DR-NNN[, DR-NNN]` line naming actionable findings whose disposition is `fix`.
+- Every actionable finding disposed `fix` is referenced by at least one action; every action
+  finding is actionable and disposed `fix`.
+- A round-1 `complete` or `escalate` decision cannot mark a finding `fix` without an action;
+  a later round may mark a finding already fixed by an earlier round as `fix` with its reason.
+
+### Validating (`check-advisor`)
+
+```bash
+python3 ${ARTEL_ROOT}/scripts/deep_review.py check-advisor \
+  --target .artel/run/<TICKET_ID>/deep-review/target.json \
+  --findings .artel/run/<TICKET_ID>/deep-review/machine.json \
+  --decision .artel/run/<TICKET_ID>/deep-review/advisor-r<N>.md \
+  --round <N>
+```
+
+Exit codes:
+
+| Exit | Meaning |
+|---|---|
+| `0` | valid decision record |
+| `1` | the record violates the contract — the envelope's `errors` say why |
+| `2` | the tool cannot evaluate its inputs: usage, unreadable or empty files, an invalid manifest or machine report, or a target that no longer resolves |
+
+On success the envelope's `data` carries `decision`, `round`, `actions` (the validated action
+count), `dispositions` (`fix`/`defer`/`reject` counts) and `path` (the repo-relative decision
+record path) — the skill routes from these, never from the advisor's completion line. The
+checker proves the record's structure, metadata and consistency with the machine report's
+finding ids and dispositions; **it never proves that a disposition or action is semantically
+right.** Semantic truth stays the advisor's and the reader's judgement.

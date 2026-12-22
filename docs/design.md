@@ -52,7 +52,7 @@ and bridge: [opencode.md](opencode.md); the hook wire format is artel's own ABI
 | Entry points | `artel-feature-development` (one orchestrator; sizing picks the head) | orchestrator skills |
 | Stage skills | `artel-analysis`, `artel-researcher`, `artel-planner`, `artel-tasklist`, `artel-implementer`, `artel-run-reviewer`, `artel-qa`, `artel-docs-update`, `artel-validate`, `artel-pr-description`, `artel-pr-create`, `artel-sync-phases`, `artel-generate-idea`, `artel-generate-vision`, `artel-generate-tasklist`, `artel-figma-analysis`, `artel-inner-loop` (← `flutter-inner-loop`), `artel-deep-review` (← `wallet-review`), `artel-change-digest`, `artel-address-pr-comment` | orchestrator skills |
 | Ops & utility skills | `artel-init-branch`, `artel-merge-conflicts`, `artel-save-context`, `artel-restore-context`, `artel-issue-draft` (← `jira-issue-ru`), `artel-agents-md-generator` | utility skills |
-| Agents | the crew of 14 under `agents/artel-*.md`: analyst, figma-analyst, researcher, planner, task-planner, tasklist-writer, vision-writer, implementer, reviewer, qa, validator, tech-writer, issue-scout, collaborative-reviewer | `.claude/agents/*.md` |
+| Agents | the crew of 16 under `agents/artel-*.md`: analyst, figma-analyst, researcher, planner, task-planner, tasklist-writer, vision-writer, implementer, reviewer, qa, validator, tech-writer, issue-scout, collaborative-reviewer, dartdoc-writer, advisor | `.claude/agents/*.md` |
 | Hooks | the Python layer under `hooks/`, bound by the bridge: session baseline, fast per-edit verify, stop gate (+ verify), sensitive guard, VCS/tracker guard, knowledge mirror, session router, spec-store guard | `.claude/hooks/*.py` |
 | Contracts | autonomous-run contract, orchestrator-common, ticket-parsing rules, deviation protocol, path conventions | `.claude/docs/`, `.claude/agents/docs/` |
 | Operator docs | workflow guide, skills reference | `.claude/docs/` |
@@ -2184,3 +2184,26 @@ move to the decision log.
   in the question text unchanged, and `artel-figma-analyst`'s Major finding carries its own
   sketch. Gate confirmations (`Approve`, `Overwrite`, `Abort`) are decisions, not questions, and
   stay plain.
+- **2026-12-22 — Deep-review gains an opt-in advisor loop, not a second reviewer.** The advisor
+  pattern from the AI-Assisted Coding Bible weathers the cost problem the same way the team
+  handles token budgets: keep the working session on a cheap model and consult a higher-tier
+  decision seat only at decision points. Artel already had the economics plumbing (`models.opencode`
+  dispatch sites and `scripts/models.py`), but no explicit adjudication seat — every
+  Blocking/Important finding became a fix task automatically, so nothing could reject a false
+  positive with a reason, group findings under one root cause, decide patch versus structural
+  fix, or declare a review loop complete before a cap escalation. `artel-deep-review --autopilot`
+  adds that seat as a separate `artel-advisor` agent (config site `agents.advisor`, resolved
+  through the ordinary dispatch procedure): after `deep_review.py check` validates the review,
+  the advisor writes a decision record under `.artel/run/<TICKET_ID>/deep-review/advisor-r<N>.md`,
+  `deep_review.py check-advisor` validates it against the pinned machine report, and the skill
+  copies only the decision's action tasks into `## Code Review Fixes`, works them through
+  `artel-implementer`, runs `verify.commands`, and gives the advisor the next bounded round up to
+  `MAX_AUTOPILOT_ROUNDS = 10`. The reviewer still runs once; the advisor never edits product
+  code, is never a reviewer seat, and the loop never asks the user, commits, pushes or opens a
+  pull request. A dangerous change keeps its human-approval requirement. Rejected for now:
+  wiring the advisor into gate 7's phase review before proving it on deep-review (gate 7
+  interacts with the task queue, parallel reservations, correction counters and the completion
+  gate); making the advisor a second reviewer or restoring dual-review fan-out (the 2026-09-02
+  decision rejected that at full cost); and hardcoding a model in the plugin — hosts choose the
+  `agents.advisor` value, with `tokenguard/gpt-6.2-sol` the intended high-tier choice in the
+  current config.

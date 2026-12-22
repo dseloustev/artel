@@ -20,6 +20,13 @@ that contract; the orchestrator never judges the reviewer's output itself.
         `merge_base..head` diff, the Markdown header and metadata, the findings headings,
         the `## Proposed fixes` task blocks, and the completion line's counts and path.
 
+    deep_review.py check-advisor --target MANIFEST --findings REPORT --decision PATH
+                                 --round N
+        Validate an advisor decision record (`advisor-r<N>.md`) against the pinned target
+        and machine report: its metadata, the three sections, dispositions covering every
+        actionable finding, and the action tasks a `continue` decision would hand to the
+        implementer.
+
 Exit codes:
     0  valid and complete
     1  the artifacts are inconsistent, partial, or violate the contract (errors in the
@@ -73,9 +80,15 @@ CHECKBOX = re.compile(r'^- \[[ xX]\]')
 NESTED_CHECKBOX = re.compile(r'^\s+- \[[ xX]\]')
 NONE_ITEM = re.compile(r'^- none\s*$')
 FINDING_LINE = re.compile(r'Finding:\s*(\S+)')
+FINDINGS_LINE = re.compile(r'^(?:-\s+)?Findings:\s*(DR-\d{3}(?:\s*,\s*DR-\d{3})*)\s*$')
+DISPOSITION_LINE = re.compile(r'^- (DR-\d{3}): (fix|defer|reject)\s+[—–-]\s*(.+?)\s*$')
 SUMMARY = re.compile(r'^Deep review: (\d+) Critical, (\d+) Warning, (\d+) Suggestion — (.+?)\s*$')
 META_LABELS = ('Review run', 'Reviewed base', 'Reviewed head', 'Review completeness',
                'Dangerous change')
+ADVISOR_META_LABELS = ('Review run', 'Round', 'Decision')
+ADVISOR_DECISIONS = ('continue', 'complete', 'escalate')
+ADVISOR_DISPOSITIONS = ('fix', 'defer', 'reject')
+ADVISOR_SECTIONS = ('Reasoning', 'Dispositions', 'Actions')
 PRIORITY_CATEGORY = {'Critical': 'critical', 'Warning': 'warning', 'Suggestion': 'suggestion'}
 
 # An empty report is a failed producer, not a malformed artifact: on the kartoteka path a
@@ -1113,6 +1126,244 @@ def finding_heading_errors(lines, by_category, machine):
     return errors
 
 
+def actionable_ids(findings):
+    """The finding ids a decision must disposition: diff defects, Critical or Warning."""
+    return {item['id'] for item in findings
+            if item['kind'] == 'defect' and item['scope'] == 'diff'
+            and item['priority'] in ACTIONABLE}
+
+
+def parse_advisor_metadata(lines):
+    """(meta, errors) for the three body metadata lines of a decision record."""
+    errors = []
+    meta = {}
+    for label in ADVISOR_META_LABELS:
+        pattern = re.compile(r'^\*\*' + re.escape(label) + r':\*\*\s*(.*?)\s*$')
+        values = []
+        for _number, line in lines:
+            match = pattern.match(line)
+            if match:
+                values.append(match.group(1))
+        if not values:
+            errors.append('advisor decision is missing the **{}:** line'.format(label))
+        elif len(values) > 1:
+            errors.append('advisor decision has {} **{}:** lines'.format(len(values), label))
+        else:
+            meta[label] = values[0]
+    return meta, errors
+
+
+def parse_advisor_actions(content):
+    """(tasks, none_item, errors) for the `## Actions` section."""
+    tasks = []
+    errors = []
+    none_item = False
+    for line in content:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = TASK.match(line)
+        if match:
+            tasks.append({'number': int(match.group(1)), 'priority': match.group(2),
+                          'behavior': bool(match.group(3)), 'title': match.group(4),
+                          'body': [], 'findings': []})
+            continue
+        if NONE_ITEM.match(line):
+            none_item = True
+            continue
+        if NESTED_CHECKBOX.match(line):
+            errors.append('## Actions has a nested checkbox: {!r}'.format(stripped))
+            continue
+        if CHECKED.match(line):
+            errors.append('## Actions has a checked task: {!r}'.format(stripped))
+            continue
+        if CHECKBOX.match(line):
+            errors.append('## Actions has a malformed task line: {!r}'.format(stripped))
+            continue
+        if line.startswith('-'):
+            errors.append('## Actions has an unexpected list item: {!r}'.format(stripped))
+            continue
+        if line[:1].isspace():
+            if tasks:
+                tasks[-1]['body'].append(line)
+            else:
+                errors.append('## Actions has body text before its first task: {!r}'.format(
+                    stripped))
+            continue
+        errors.append('## Actions has unexpected content: {!r}'.format(stripped))
+    if none_item and tasks:
+        errors.append('## Actions reads "- none" and also lists tasks')
+    for task in tasks:
+        body_text = '\n'.join(task['body'])
+        if not body_text.strip():
+            errors.append('## Actions task {} has no body'.format(task['number']))
+        if 'Acceptance criteria' not in body_text:
+            errors.append('## Actions task {} has no Acceptance criteria'.format(task['number']))
+        refs = []
+        for raw in task['body']:
+            stripped = raw.strip()
+            match = FINDINGS_LINE.match(stripped)
+            if match:
+                refs.append(match.group(1))
+            elif stripped.lstrip('- ').startswith('Findings:'):
+                errors.append('## Actions task {} has a malformed Findings line: {!r}'.format(
+                    task['number'], stripped))
+        if len(refs) != 1:
+            errors.append('## Actions task {} must carry exactly one Findings: line '
+                          '(found {})'.format(task['number'], len(refs)))
+        else:
+            ids = [part.strip() for part in refs[0].split(',')]
+            if len(set(ids)) != len(ids):
+                errors.append('## Actions task {} lists a finding more than once'.format(
+                    task['number']))
+            for fid in ids:
+                if not FINDING_ID.match(fid):
+                    errors.append('## Actions task {} has a malformed finding id {!r}'.format(
+                        task['number'], fid))
+            task['findings'] = ids
+    numbers = [task['number'] for task in tasks]
+    if numbers != list(range(1, len(tasks) + 1)):
+        errors.append('## Actions task numbers must run 1..{}, got {}'.format(
+            len(tasks), numbers))
+    return tasks, none_item, errors
+
+
+def check_advisor_text(text, manifest, machine, round_no):
+    """(data, errors) for an advisor decision record against the pinned machine report."""
+    lines = unfenced_lines(text)
+    meta, errors = parse_advisor_metadata(lines)
+    if 'Review run' in meta and meta['Review run'] != manifest['run_id']:
+        errors.append('advisor decision **Review run:** {} does not match the target run '
+                      '{}'.format(meta['Review run'], manifest['run_id']))
+    if 'Round' in meta:
+        raw_round = meta['Round']
+        try:
+            parsed_round = int(raw_round)
+        except ValueError:
+            errors.append('advisor decision **Round:** {!r} is not an integer'.format(raw_round))
+        else:
+            if str(parsed_round) != raw_round.strip() or parsed_round != round_no:
+                errors.append('advisor decision **Round:** {!r} does not match round {}'.format(
+                    raw_round, round_no))
+    decision = meta.get('Decision')
+    if decision is not None and decision not in ADVISOR_DECISIONS:
+        errors.append('advisor decision **Decision:** must be one of {}, got {!r}'.format(
+            '/'.join(ADVISOR_DECISIONS), decision))
+        decision = None
+
+    found = sections_of(lines)
+    by_name = {}
+    for name, start, end in found:
+        if name not in ADVISOR_SECTIONS:
+            errors.append('advisor decision has an unrecognized section: ## {}'.format(name))
+            continue
+        if name in by_name:
+            errors.append('advisor decision has more than one ## {} section'.format(name))
+            continue
+        by_name[name] = (start, end)
+    for name in ADVISOR_SECTIONS:
+        if name not in by_name:
+            errors.append('advisor decision is missing the ## {} section'.format(name))
+
+    reasoning = ''
+    if 'Reasoning' in by_name:
+        start, end = by_name['Reasoning']
+        reasoning = '\n'.join(lines[index][1] for index in range(start + 1, end)).strip()
+        if not reasoning:
+            errors.append('advisor decision ## Reasoning is empty')
+
+    known = {item['id']: item for item in machine['findings']}
+    actionable = actionable_ids(machine['findings'])
+    dispositions = {}
+    if 'Dispositions' in by_name:
+        start, end = by_name['Dispositions']
+        none_item = False
+        for index in range(start + 1, end):
+            line = lines[index][1]
+            if not line.strip():
+                continue
+            if NONE_ITEM.match(line):
+                none_item = True
+                continue
+            match = DISPOSITION_LINE.match(line)
+            if not match:
+                errors.append('advisor decision ## Dispositions has an unexpected line: '
+                              '{!r}'.format(line.strip()))
+                continue
+            fid, disposition, reason = match.groups()
+            if fid not in known:
+                errors.append('advisor decision dispositions unknown finding {}'.format(fid))
+                continue
+            if fid in dispositions:
+                errors.append('advisor decision dispositions {} more than once'.format(fid))
+                continue
+            if not reason.strip():
+                errors.append('advisor decision disposition for {} has no reason'.format(fid))
+            dispositions[fid] = disposition
+        if none_item and dispositions:
+            errors.append('advisor decision ## Dispositions reads "- none" and also lists '
+                          'findings')
+        if none_item and actionable:
+            errors.append('advisor decision ## Dispositions reads "- none" but actionable '
+                          'finding(s) need a disposition: {}'.format(
+                              ', '.join(sorted(actionable))))
+        for fid in sorted(actionable):
+            if fid not in dispositions:
+                errors.append('advisor decision has no disposition for actionable finding '
+                              '{}'.format(fid))
+
+    tasks = []
+    none_actions = False
+    if 'Actions' in by_name:
+        start, end = by_name['Actions']
+        content = [lines[index][1] for index in range(start + 1, end)]
+        tasks, none_actions, action_errors = parse_advisor_actions(content)
+        errors.extend(action_errors)
+
+    if decision == 'continue':
+        if not tasks:
+            errors.append('a continue decision must list at least one action under '
+                          '## Actions')
+        referenced = set()
+        for task in tasks:
+            for fid in task['findings']:
+                if fid not in known:
+                    errors.append('## Actions task {} references unknown finding {}'.format(
+                        task['number'], fid))
+                elif fid not in actionable:
+                    errors.append('## Actions task {} references {}, which is not an '
+                                  'actionable diff defect'.format(task['number'], fid))
+                elif dispositions.get(fid) != 'fix':
+                    errors.append('## Actions task {} references {}, whose disposition is '
+                                  '{} not fix'.format(task['number'], fid,
+                                                      dispositions.get(fid, 'missing')))
+                else:
+                    referenced.add(fid)
+        for fid, disposition in sorted(dispositions.items()):
+            if disposition == 'fix' and fid not in referenced:
+                errors.append('disposition fix for {} has no action in this decision'.format(
+                    fid))
+    elif decision in ADVISOR_DECISIONS:
+        if tasks or not none_actions:
+            errors.append('a {} decision must read "- none" under ## Actions'.format(decision))
+        if round_no == 1:
+            for fid, disposition in sorted(dispositions.items()):
+                if disposition == 'fix':
+                    errors.append('a round-1 {} decision cannot mark {} fix without an '
+                                  'action; use continue'.format(decision, fid))
+
+    counts = {name: 0 for name in ADVISOR_DISPOSITIONS}
+    for disposition in dispositions.values():
+        counts[disposition] += 1
+    data = {
+        'decision': decision,
+        'round': round_no,
+        'actions': len(tasks),
+        'dispositions': counts,
+    } if decision is not None else None
+    return data, errors
+
+
 def check_summary(line, root, machine, task_counts, expected):
     match = SUMMARY.match(line.strip()) if isinstance(line, str) else None
     if not match:
@@ -1216,6 +1467,40 @@ def cmd_check(args):
     return emit(envelope, 0)
 
 
+def cmd_check_advisor(args):
+    try:
+        root = repo_root()
+        manifest = read_manifest(args.target)
+        safe_specs_dir(root, manifest['specs_dir'], 'the target manifest specs_dir')
+        resolve_target(root, manifest)
+        machine_raw = read_json(args.findings, 'machine report')
+        machine = validate_machine_report(machine_raw, manifest)
+        if machine['errors']:
+            raise InputError('the machine report is invalid: {}'.format(
+                '; '.join(machine['errors'])))
+        try:
+            text = Path(args.decision).read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError) as exc:
+            raise InputError('cannot read the advisor decision {}: {}'.format(args.decision, exc))
+        if not text.strip():
+            raise InputError('the advisor decision {} is empty (empty_input)'.format(
+                args.decision))
+        if args.round < 1:
+            raise InputError('--round must be a positive integer, got {}'.format(args.round))
+    except InputError as exc:
+        print('deep_review.py: {}'.format(exc), file=sys.stderr)
+        return emit({'ok': False, 'errors': [str(exc)]}, 2)
+    data, errors = check_advisor_text(text, manifest, machine, args.round)
+    if errors:
+        envelope = {'ok': False, 'errors': errors}
+        if data is not None:
+            envelope['data'] = data
+        return emit(envelope, 1)
+    expected = os.path.normpath(os.path.abspath(args.decision))
+    data['path'] = display_path(root, expected)
+    return emit({'ok': True, 'data': data}, 0)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog='deep_review.py',
@@ -1236,10 +1521,18 @@ def main(argv=None):
     check.add_argument('--summary', required=True, help='the reviewer completion line')
     check.add_argument('--report-path',
                        help='the expected report path when --report is stdin')
+    advisor = sub.add_parser('check-advisor',
+                             help='validate an advisor decision record against a manifest')
+    advisor.add_argument('--target', required=True, help='the manifest from prepare')
+    advisor.add_argument('--findings', required=True, help='the machine report (schema 1)')
+    advisor.add_argument('--decision', required=True, help='the advisor decision record')
+    advisor.add_argument('--round', required=True, type=int, help='the decision round number')
     args = parser.parse_args(argv)
     try:
         if args.command == 'prepare':
             return cmd_prepare(args)
+        if args.command == 'check-advisor':
+            return cmd_check_advisor(args)
         return cmd_check(args)
     except InputError as exc:
         print('deep_review.py: {}'.format(exc), file=sys.stderr)

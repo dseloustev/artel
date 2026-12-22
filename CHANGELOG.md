@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`deep-review --autopilot` adds an advisor decision seat.** A new `artel-advisor` agent
+  (config site `agents.advisor`, resolved like every other agent dispatch) is dispatched in
+  bounded rounds after a validated deep review: it triages each actionable finding as `fix`,
+  `defer` or `reject` with a reason, may group findings under one structural action, writes
+  `deep_review.py check-advisor`-validated decisions to
+  `.artel/run/<TICKET_ID>/deep-review/advisor-r<N>.md`, and says when the review is `complete` or
+  must `escalate`. `continue` actions are copied into `## Code Review Fixes`, worked by
+  `artel-implementer`, verified with `verify.commands`, and revisited up to
+  `MAX_AUTOPILOT_ROUNDS = 10`; the loop never asks the user, commits, pushes, or opens a PR, and
+  a dangerous change still needs human approval. The reviewer remains one pass — the advisor
+  decides, it does not re-review.
+
 ## [0.57.1] - 2026-12-18
 
 ### Changed

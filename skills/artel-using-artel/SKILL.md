@@ -60,7 +60,7 @@ it). `<ticket>-<N>` is a phase-scoped run.
 | The user wants… | Run |
 |---|---|
 | the ticket's changes reviewed | `/artel-run-reviewer <ticket>` |
-| a branch reviewed end-to-end, with its fixes offered | `/artel-deep-review <ticket> [branch] [pr-link] [--local]` |
+| a branch reviewed end-to-end, fixes offered | `/artel-deep-review <ticket> [branch] [pr-link] [--local] [--autopilot]` |
 | a QA plan and report (à la carte) | `/artel-qa <ticket> or R-<release>` |
 | which gates have passed (à la carte; the pipeline confirms them) | `/artel-validate <ticket> or R-<release>` |
 | documentation updated for the ticket's work | `/artel-docs-update <ticket>` |

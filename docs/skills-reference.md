@@ -631,27 +631,35 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 ### deep-review
 
 - **Purpose:** Review a branch once with the `artel-reviewer` agent — the whole-branch review before a
-  pull request — write `deep-review.md`, and offer to work its fixes.
-- **Invocation:** `/artel-deep-review [ticket-id] [branch] [pr-link] [--local]`
+  pull request — write `deep-review.md`, and offer to work its fixes; with `--autopilot`, let
+  the `artel-advisor` agent triage the validated findings and drive bounded action rounds.
+- **Invocation:** `/artel-deep-review [ticket-id] [branch] [pr-link] [--local] [--autopilot]`
 - **Reads:** the host's declared `specs.dir` (`.artel/config.json`) and the ticket directory;
   the PR title/body and, where the adapter returns them, its base/head branch names and check
   statuses; the effective sensitive-paths policy (`hooks/sensitive-paths.json`, or the host
   `.artel/sensitive-paths.json`); the `scripts/deep_review.py prepare` manifest (the pinned run
   id, branch, base, head, merge base and computed dangerous-change record); the `verify.commands`
-  gate output (a hard gate when configured, run against the pinned checkout).
+  gate output (a hard gate when configured, run against the pinned checkout); with
+  `--autopilot`, the earlier advisor decision records under
+  `.artel/run/<TICKET_ID>/deep-review/advisor-r<N>.md`, earlier implementer reports and their
+  verification results.
 - **Writes:** the pinned target and the machine report under
-  `.artel/run/<TICKET_ID>/deep-review/` (local evidence on both spec-store paths);
+  `.artel/run/<TICKET_ID>/deep-review/` (local evidence on both spec-store paths); with
+  `--autopilot`, the validated decision records `advisor-r<N>.md` there too;
   `<specs.dir>/<TICKET_ID>/deep-review.md` — the reviewer's standalone report with the document
   header (`type: deep-review`, `produced_by: artel:reviewer`), the five metadata lines, its
   Critical / Warnings / Suggestions / Pre-existing issues / Accepted audits findings, the
   optional PR Compliance section, and a `## Proposed fixes` section whose `### Tasks (Critical)`
   and `### Tasks (Warning)` blocks carry one fix task per actionable finding. On apply:
   `## Code Review Fixes` tasks appended to the ticket-wide `tasklist.md` under a
-  `### deep-review-<date>` heading, and recorded as fix rows in the task queue on the queue path.
+  `### deep-review-<date>` heading (autopilot rounds use
+  `### deep-review-<date>-autopilot-r<N>`), and recorded as fix rows in the task queue on the
+  queue path.
 - **Pauses:** on a `verify.commands` failure (stop and report — review does not proceed; an
   empty list degrades the gate to `skipped` and continues); when `deep-review.md` already
   exists (overwrite?); after a validated report, to ask which fixes to apply (critical only /
-  critical and warnings / none).
+  critical and warnings / none) — skipped under `--autopilot`, which never asks the user and
+  stops when the advisor decides `complete` or `escalate` or the round cap is reached.
 - **Notes:** standalone utility, not part of the autonomous pipeline. Orchestrator: dispatches
   the `artel-reviewer` agent once, in standalone mode, on `reviewer.deepReview`; the agent writes the report and the
   machine report directly, and `scripts/deep_review.py check` validates them — identities,
@@ -662,7 +670,11 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   (at most two reviewer attempts), while an empty report (`empty_input`) and checkout drift are
   never retried; the skill never edits the reviewer's output. Applying fixes means
   invoke the `artel-implementer` skill once per appended task, then `verify.commands` once; no re-review loop —
-  re-run the skill to re-review. `--local` records nothing in the task queue. Ticket-wide only
+  re-run the skill to re-review. With `--autopilot`, the advisor (config site `agents.advisor`)
+  triages findings and decides each round; `scripts/deep_review.py check-advisor` validates its
+  decision record before actions are copied, the loop is capped at `MAX_AUTOPILOT_ROUNDS = 10`,
+  and it never commits, pushes, opens a pull request or becomes a second reviewer. `--local`
+  records nothing in the task queue. Ticket-wide only
   (phase suffix discarded). No PR link → no PR Compliance section in the report. The manifest
   also pins the computed dangerous-change record — the change's matched sensitive surfaces,
   derived from the effective sensitive-paths policy, never the reviewer's judgement; the report's

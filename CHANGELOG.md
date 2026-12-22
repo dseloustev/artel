@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-22
+
 ### Added
 
 - **`deep-review --autopilot` adds an advisor decision seat.** A new `artel-advisor` agent

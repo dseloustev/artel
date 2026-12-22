@@ -1,7 +1,7 @@
 ---
 name: artel-run-reviewer
 description: "Review changes for a ticket — the phase/ticket review, or one task's diff right after its implementer returned"
-argument-hint: "[ticket-id] or [ticket-id]-[phase] [--task \"<task title>\" --report <path> --package <path> | --plan] [--local] [--model <provider/model[#variant]>]"
+argument-hint: "[ticket-id] or [ticket-id]-[phase] [--task \"<task title>\" --report <path> --package <path> | --plan] [--local] [--model <provider/model[#variant]>] [--advisor]"
 ---
 
 ## Ticket Resolution
@@ -12,6 +12,11 @@ Parse `$0` into `TICKET_ID`, `TICKET_NUM`, `PHASE_NUM` per `${ARTEL_ROOT}/docs/o
 stay in the tasklist file alone, as `${ARTEL_ROOT}/docs/task-queue.md` §1 row 1
 prescribes. It may appear in any position; strip it before reading `$0` and the mode
 flags, and remember that it was passed. An orchestrator invoked with `--local` passes it on.
+
+`--advisor` flag: in ticket mode only, run the gate-7 advisor adjudication after the reviewer
+returns and before the fix tasks are recorded (`${ARTEL_ROOT}/docs/autonomous-run.md` §18).
+With `--task` or `--plan` it is an invocation error — report it and stop. It may appear in any
+position; strip it before reading `$0` and the mode flags, and remember that it was passed.
 
 `--model <provider/model[#variant]>`: dispatch the agent on this concrete model. It may appear
 in any position; strip it before reading `$0` and the mode flags. Any other value is an
@@ -38,7 +43,65 @@ dispatch prompt in this skill carries the result verbatim, as `**Spec store:** k
 unchanged. This skill's own reads, existence checks and writes of spec documents follow §4.1 and
 §4.2 — an existence check is `spec_store.py exists <path>` (exit 0 present, 3 absent).
 
-Use the `subagent` tool with the `artel-reviewer` agent, `model` set to the `--model` value when one was given, else the resolved `reviewer.phase`, left out when neither, description `"Review changes for <TICKET_ID>"`, and a prompt that passes `TICKET_ID`, `TICKET_NUM`, and `PHASE_NUM` (or "all phases"). The `artel-reviewer` agent already knows the input artifacts, priority taxonomy (Blocking / Important / Nice-to-have), the machine-readable `review/findings.json` lens output, and the `## Code Review Fixes` tasklist write-back format for ticket mode.
+Use the `subagent` tool with the `artel-reviewer` agent, `model` set to the `--model` value when one was given, else the resolved `reviewer.phase`, left out when neither, description `"Review changes for <TICKET_ID>"`, and a prompt that passes `TICKET_ID`, `TICKET_NUM`, and `PHASE_NUM` (or "all phases"). The `artel-reviewer` agent already knows the input artifacts, priority taxonomy (Blocking / Important / Nice-to-have), the machine-readable `review/findings.json` lens output, and the `## Code Review Fixes` tasklist write-back format for ticket mode. With `--advisor`, list any existing `.artel/run/<TICKET_ID>/review/advisor-r*.md` records and pass their paths in the prompt as earlier advisor decisions — the reviewer reads their dispositions and does not re-raise a finding deferred or rejected there unless new evidence or changed code makes the disposition wrong.
+
+### Advisor adjudication (ticket mode, `--advisor`)
+
+Runs after the ticket-mode reviewer returns with appended fix tasks (its summary count nonzero,
+or no count given) and before `## Record the fix tasks` (`${ARTEL_ROOT}/docs/autonomous-run.md`
+§18). With no appended fix tasks, skip this block.
+
+1. **Round.** Read `R` from `**Review round:**` in `review.md` — files path
+   `grep -m1 '^\*\*Review round:\*\*' <specs.dir>/<TICKET_ID>/review.md`; kartoteka path
+   `set -o pipefail; python3 ${ARTEL_ROOT}/scripts/spec_store.py get <specs.dir>/<TICKET_ID>/review.md | grep -m1 '^\*\*Review round:\*\*'`
+   — and take its integer value.
+2. **Dispatch the advisor.** Resolve the model per the dispatch procedure,
+   `${ARTEL_ROOT}/docs/agents.md` `## Models`, site `agents.advisor`
+   (`python3 ${ARTEL_ROOT}/scripts/models.py resolve --site agents.advisor`), and pass a
+   non-null value as the `subagent` call's `model`; a resolver exit `2` is reported and stops
+   the run. Use the `subagent` tool with the `artel-advisor` agent, description `"Advise review
+   round <R> for <TICKET_ID>"`, and a prompt that names **Mode: gate-7 review advisor**,
+   `TICKET_ID`, `TICKET_NUM`, `PHASE_NUM` (or "all phases"), the **Spec store:** decision, the
+   round `R`, the phase-aware tasklist path, `<specs.dir>/<TICKET_ID>/review.md`, the decision
+   path `.artel/run/<TICKET_ID>/review/advisor-r<R>.md`, any earlier advisor records
+   `.artel/run/<TICKET_ID>/review/advisor-r<1..R-1>.md`, and the contract
+   `${ARTEL_ROOT}/docs/autonomous-run.md` §18. The advisor reads the open `## Code Review
+   Fixes` tasks of this round (`review-r<R>` / `review-p<PHASE_NUM>-r<R>`), writes only the
+   decision record, and returns `Advisor round <R>: <decision> — <decision path>`.
+3. **Validate.** Files path:
+   ```
+   python3 ${ARTEL_ROOT}/scripts/review_advisor.py check \
+     --decision .artel/run/<TICKET_ID>/review/advisor-r<R>.md \
+     --tasklist <specs.dir>/<TICKET_ID>/tasklist.md --round <R>
+   ```
+   Kartoteka path:
+   ```
+   set -o pipefail; python3 ${ARTEL_ROOT}/scripts/spec_store.py get <specs.dir>/<TICKET_ID>/tasklist.md | python3 ${ARTEL_ROOT}/scripts/review_advisor.py check \
+     --decision .artel/run/<TICKET_ID>/review/advisor-r<R>.md --tasklist - --round <R>
+   ```
+   Exit `0` → use the envelope's `data` (`data.decision`, `data.dispositions`, `data.path`),
+   never the agent's line. Exit `1` → re-dispatch the same advisor once with the same prompt
+   and model plus the checker's `errors` verbatim, then check once more; a second `1` displays
+   the errors and stops. Exit `2` → display `review_advisor.py: <reason>` and stop. Never edit
+   the decision record yourself.
+4. **Apply or escalate.** `data.decision: escalate` → skip `## Record the fix tasks` and return
+   `Advisor round <R>: escalate — <data.path>` to your caller; mark or remove no task.
+   `data.decision: continue` → rewrite the tasklist with the dispositions. Files path:
+   ```
+   python3 ${ARTEL_ROOT}/scripts/review_advisor.py apply \
+     --decision .artel/run/<TICKET_ID>/review/advisor-r<R>.md \
+     --tasklist <specs.dir>/<TICKET_ID>/tasklist.md \
+     --output <specs.dir>/<TICKET_ID>/tasklist.md --round <R>
+   ```
+   Kartoteka path:
+   ```
+   set -o pipefail; python3 ${ARTEL_ROOT}/scripts/spec_store.py get <specs.dir>/<TICKET_ID>/tasklist.md | python3 ${ARTEL_ROOT}/scripts/review_advisor.py apply \
+     --decision .artel/run/<TICKET_ID>/review/advisor-r<R>.md --tasklist - --round <R> | python3 ${ARTEL_ROOT}/scripts/spec_store.py put <specs.dir>/<TICKET_ID>/tasklist.md --author artel:run-reviewer
+   ```
+   Deferred and rejected tasks become checked with a `Disposition:` line; `fix` tasks stay
+   open. Display `Advisor round <R>: continue — <fix> fix, <defer> defer, <reject> reject —
+   <data.path>`, then continue to `## Record the fix tasks` (the mirror records checked tasks
+   `done` and open ones `backlog`).
 
 ### Task mode (`--task`)
 
@@ -119,4 +182,7 @@ the review file's path — not the findings themselves; the caller reads the tas
 detail is in the file. In plan review relay the agent's one line verbatim —
 `Plan review round <k>: <c> Critical, <i> Important, <m> Minor — <path>` — and nothing else. In
 ticket and task mode add one line: `Task queue: recorded <n> fix rows` or
-`Task queue: not used (<the §1 reason>)`.
+`Task queue: not used (<the §1 reason>)`. In ticket mode with `--advisor` add the advisor's
+line `Advisor round <R>: <decision> — <path>` after the reviewer summary; when the advisor
+escalated, return `Advisor round <R>: escalate — <path>` as the whole summary in place of the
+reviewer summary and skip `## Record the fix tasks`.

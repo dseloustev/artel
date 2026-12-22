@@ -409,13 +409,16 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 ### run-reviewer
 
 - **Purpose:** Review the ticket's changes and classify findings as Blocking / Important /
-  Nice-to-have; with `--task`, review one task's diff right after its implementer returned.
+  Nice-to-have; with `--task`, review one task's diff right after its implementer returned;
+  with `--advisor`, let the advisor adjudicate the ticket review's fix tasks before recording.
 - **Invocation:** `/artel-run-reviewer [ticket-id] or [ticket-id]-[phase]
-  [--task "<task title>" --report <path> --package <path>] [--local] [--model <provider/model[#variant]>]`
+  [--task "<task title>" --report <path> --package <path> | --plan] [--local]
+  [--model <provider/model[#variant]>] [--advisor]`
 - **Model:** by scope, from `models.opencode` — `reviewer.task` for a task review (the `full`
   route's wrapper), `reviewer.reReview` for a re-review after a fix round, `reviewer.phase` for
   the ticket/phase review's round 1 and `reviewer.plan` for plan review; `deep-review`'s
-  standalone whole-branch review resolves `reviewer.deepReview` (autonomous-run.md §16.4).
+  standalone whole-branch review resolves `reviewer.deepReview` (autonomous-run.md §16.4);
+  the ticket-mode advisor resolves `agents.advisor` (autonomous-run.md §18).
 - **Reads:** input artifacts and the priority taxonomy, resolved internally by the `reviewer`
   agent (PRD/plan/conventions in ticket mode). In task mode: the task's text from the
   tasklist, the implementer's report and the diff package `scripts/review_package.py` wrote
@@ -429,7 +432,10 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   `## Code Review Fixes` write-back, and nothing else — no `review.md`, no round bump, no
   lenses. Either mode opens its write-back with a `### <source>` heading, and the skill records
   the batch as fix rows in the task queue unless `--local` or the adapter rules it out
-  ([task-queue.md](task-queue.md) §6).
+  ([task-queue.md](task-queue.md) §6). With `--advisor` in ticket mode, the skill writes
+  `.artel/run/<TICKET_ID>/review/advisor-r<R>.md` through the `artel-advisor` agent,
+  validates it with `scripts/review_advisor.py check`, and `apply` marks deferred/rejected
+  tasks checked with their disposition before recording.
 - **Pauses:** never.
 - **Notes:** orchestrator (dispatches the `artel-reviewer` agent). Capped at `MAX_REVIEW_ROUNDS`
   (autonomous-run.md §5) — the cap is enforced by the calling orchestrator, which loops it

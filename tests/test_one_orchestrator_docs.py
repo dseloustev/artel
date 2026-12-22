@@ -1280,7 +1280,8 @@ class TestRunContract(unittest.TestCase):
         self.assertLess(tree.index('sizing.json'), tree.index('run-state.json'))
 
     def test_section_17_and_its_five_parts(self):
-        headings = [line for line in self.raw.split('\n') if line.startswith('#')]
+        section = self.raw.split('## 17. Sizing and heads', 1)[1].split('\n## 18.', 1)[0]
+        headings = [line for line in section.split('\n') if line.startswith('#')]
         self.assertEqual(headings[-3:], ['### 17.3 sizing.json', '### 17.4 The ratchet',
                                          '### 17.5 The spike outcome'])
         self.assertIn('(`../skills/artel-feature-development/SKILL.md`, step 3)', self.sizing)
@@ -1782,7 +1783,6 @@ class TestTheSeatIsGone(unittest.TestCase):
     def test_the_seat_is_gone(self):
         self.assertFalse((ROOT / 'agents' / 'artel-seat.md').exists())
         self.assertNotIn('seat.enabled', raw('docs/config.md'))
-        self.assertNotIn('§18', raw('docs/autonomous-run.md'))
 
     def test_no_seat_dialect_survives_in_the_contracts(self):
         for rel in ('docs/config.md', 'docs/opencode.md', 'docs/autonomous-run.md',
@@ -1792,7 +1792,6 @@ class TestTheSeatIsGone(unittest.TestCase):
                 text = raw(rel)
                 self.assertNotIn('seat.enabled', text)
                 self.assertNotIn('artel-seat', text)
-                self.assertNotIn('§18', text)
 
 
 class TestSizingReasons(unittest.TestCase):

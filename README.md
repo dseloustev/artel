@@ -33,7 +33,7 @@ Flutter host is in [docs/testing-flutter.md](docs/testing-flutter.md).
 | **Session & kartoteka** | `using-artel` (turn-one router, hook-injected), `knowledge` (ask the index), `tasks` (operate the queue) |
 | **Agents** | The crew of 16: analyst, figma-analyst, researcher, planner, task-planner, implementer, reviewer, QA, validator, vision/tasklist/tech writers, issue-scout, collaborative-reviewer, dartdoc-writer, advisor |
 | **Hooks** | Quality gates ([hooks/README.md](hooks/README.md)): session baseline, fast per-edit verification, latching verify stop gate, run stop gate, sensitive-path guard, VCS/tracker platform guard, knowledge mirror, session router |
-| **Scripts** | Deterministic gate engines: `scripts/verify.py` (JSON-envelope wrapper over the configured verify commands), `scripts/plan_check.py` (plan-anchor grounding check), `scripts/deep_review.py` (the deep review's pinned target and artifact checker) |
+| **Scripts** | Deterministic gate engines: `scripts/verify.py` (JSON-envelope wrapper over the configured verify commands), `scripts/plan_check.py` (plan-anchor grounding check), `scripts/deep_review.py` (the deep review's pinned target and artifact checker), `scripts/review_advisor.py` (gate-7 review advisor decision checker/applier) |
 | **Docs** | Operator guide, skills reference, and the contracts the pipeline obeys (autonomous run, ticket parsing, config, deviation protocol, path conventions) |
 
 Core design properties:

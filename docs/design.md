@@ -2207,3 +2207,20 @@ move to the decision log.
   decision rejected that at full cost); and hardcoding a model in the plugin — hosts choose the
   `agents.advisor` value, with `tokenguard/gpt-6.2-sol` the intended high-tier choice in the
   current config.
+- **2026-12-22 — Gate 7 opts into the advisor seat behind `review.advisor`.** The deep-review
+  advisor proved the decision-record shape, so the phase/ticket review gets the same seat
+  without changing the default pipeline: `review.advisor` (`false` by default) makes
+  `feature-development` pass `--advisor` to `artel-run-reviewer` on gate 7's first review and
+  re-reviews. After the reviewer writes `## Code Review Fixes` tasks, the advisor dispositions
+  the round's open tasks (`T1..Tn`) as `fix`, `defer` or `reject` with reasons; `continue`
+  keeps at least one `fix` task and `scripts/review_advisor.py apply` marks deferred/rejected
+  boxes checked with a `Disposition:` line before `run-reviewer` records the batch, so the queue
+  receives rejected tasks `done` and open tasks `backlog`. `escalate` changes no task and
+  returns `Advisor round <R>: escalate — <path>`, which gate 7 treats as its existing cap
+  escalation. Later reviewer dispatches receive the earlier advisor records so a deferred or
+  rejected finding is not re-raised without new evidence. The advisor is still a decision seat,
+  never a second reviewer; `review.advisor` affects ticket-mode gate 7 only — task-mode and
+  plan review stay unchanged, and per-task review keeps its single fix round. The decision
+  record is contract in `docs/autonomous-run.md` §18, validated by `scripts/review_advisor.py`
+  and covered by `tests/test_review_advisor.py`; the section reuses the number freed when the
+  seat was removed, so the old seat-dialect test no longer reserves §18.

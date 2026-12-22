@@ -170,6 +170,7 @@ class TestTheDispatchProcedure(unittest.TestCase):
         'skills/artel-figma-analysis/SKILL.md': ('planner.research', 2),
         'skills/artel-issue-draft/SKILL.md': ('planner.research', 1),
         'skills/artel-deep-review/SKILL.md': ('agents.advisor', 1),
+        'skills/artel-run-reviewer/SKILL.md': ('agents.advisor', 1),
     }
 
     def citation_forms(self, site):

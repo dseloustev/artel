@@ -107,7 +107,8 @@ placeholder the init interview replaces.
     "baseline": true
   },
   "review": {
-    "perTask": false
+    "perTask": false,
+    "advisor": false
   },
   "parallel": {
     "seats": 1
@@ -333,11 +334,13 @@ generated test code.
 | Key | Type | Default | Allowed values / notes | Consumed by |
 |---|---|---|---|---|
 | `review.perTask` | boolean | `false` | `true` raises every iteration task to the `full` route ([autonomous-run.md](autonomous-run.md) §16) — every task is then `full`, so every task's model resolves from `implementer.full`. A review of its diff runs right after its implementer returns — the `artel-reviewer` agent in task mode, Blocking / Important findings written under `## Code Review Fixes`, one fix round, no per-task re-review. `false` leaves each task on its own route — declared by the planner, raised to `full` by a sensitive path, a HITL tag on a task that reaches outside the spec trail, more than five files or an earlier deviation on its files — so `full` tasks are reviewed either way. Adds one reviewer seat per `full` task; the phase review still runs. | `feature-development`, gate 5 (`tail.md`) |
+| `review.advisor` | boolean | `false` | `true` runs the gate-7 advisor adjudication after the phase/ticket review writes its fix tasks and before they are recorded ([autonomous-run.md](autonomous-run.md) §18): one `artel-advisor` dispatch per review round resolves `agents.advisor`, dispositions every open task `fix` / `defer` / `reject`, and marks deferred or rejected tasks checked with their reason. `fix` tasks stay open for the implementer; an `escalate` decision stops gate 7 for the person. Ticket-mode review only — task-mode and plan review are unchanged. | `feature-development`, gate 7 (`tail.md`) |
 
 The phase review (`run-reviewer` after every task in the phase is done) is not configurable
 here — it always runs. `review.perTask` only decides whether every task is also gated on its
-own before the next one is dispatched, or only the tasks whose route is `full`. Any value other than a JSON boolean is a configuration
-error under reading rule 3.
+own before the next one is dispatched, or only the tasks whose route is `full`.
+`review.advisor` only adds the advisor decision seat inside that phase review. Any of these
+values other than a JSON boolean is a configuration error under reading rule 3.
 
 ### `parallel` — concurrent worker seats
 
@@ -766,7 +769,8 @@ A hypothetical TypeScript project tracked in Jira, shipped through GitHub:
     "surface": ["src/**", "!src/generated/**"]
   },
   "review": {
-    "perTask": true
+    "perTask": true,
+    "advisor": true
   },
   "parallel": {
     "seats": 2

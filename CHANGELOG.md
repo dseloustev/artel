@@ -19,6 +19,16 @@ All notable changes to this project are documented here. The format follows
   `MAX_AUTOPILOT_ROUNDS = 10`; the loop never asks the user, commits, pushes, or opens a PR, and
   a dangerous change still needs human approval. The reviewer remains one pass — the advisor
   decides, it does not re-review.
+- **Gate 7 can opt into the same advisor decision seat with `review.advisor`.** When the config
+  key is `true`, `artel-run-reviewer --advisor` dispatches `artel-advisor` after the ticket
+  review writes `## Code Review Fixes` and before the batch is recorded. The advisor
+  dispositions each open task of the round (`T1..Tn`) as `fix`, `defer` or `reject` in
+  `.artel/run/<TICKET_ID>/review/advisor-r<R>.md`; `scripts/review_advisor.py check` validates
+  it, and `apply` marks deferred/rejected tasks checked with a `Disposition:` line before the
+  task queue mirror, leaving `fix` tasks open for the implementer. `escalate` changes no task
+  and becomes gate 7's cap escalation; earlier advisor records are passed to later reviewer
+  dispatches so rejected findings are not re-raised without new evidence. Task-mode and plan
+  review are unchanged.
 
 ## [0.57.1] - 2026-12-18
 

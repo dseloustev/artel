@@ -52,24 +52,28 @@ def section(text, heading, next_heading_re=r'^## '):
 class TestConfigKey(unittest.TestCase):
     def test_default_block_carries_the_key_off(self):
         default = section(read(CONFIG), '## The default config')
-        self.assertIn('"review": {\n    "perTask": false\n  }', default)
+        self.assertIn('"review": {\n    "perTask": false,\n    "advisor": false\n  }', default)
 
     def test_key_reference_has_a_review_section(self):
         text = read(CONFIG)
         self.assertIn('### `review` — the review gates', text)
         body = section(text, '### `review` — the review gates', r'^### ')
         self.assertIn('`review.perTask`', body)
+        self.assertIn('`review.advisor`', body)
         self.assertIn('`false`', body)
         self.assertIn('§16', body)
+        self.assertIn('§18', body)
 
     def test_filled_example_shows_the_key_on(self):
         example = section(read(CONFIG), '## A filled example')
-        self.assertIn('"review": {\n    "perTask": true\n  }', example)
+        self.assertIn('"review": {\n    "perTask": true,\n    "advisor": true\n  }', example)
 
     def test_setup_interview_offers_and_validates_the_key(self):
         text = read('skills/artel-setup/SKILL.md')
         self.assertIn('`review.perTask`', section(text, '## 2. Interview'))
         self.assertIn('`review.perTask`', section(text, '## 3. Validate'))
+        self.assertIn('`review.advisor`', section(text, '## 2. Interview'))
+        self.assertIn('`review.advisor`', section(text, '## 3. Validate'))
 
 
 class TestGateContract(unittest.TestCase):

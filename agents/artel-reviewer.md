@@ -61,6 +61,7 @@ Path resolution follows `${ARTEL_ROOT}/docs/ticket-parsing.md`. In summary:
 - `<specs.dir>/<TICKET_ID>/idea.md`, `<specs.dir>/<TICKET_ID>/vision.md` (use the phase section when phase is set)
 - diff of changes related to the ticket/phase
 - Implementation notes: `<specs.dir>/<TICKET_ID>/implementation-notes.md` (ticket-wide) or `<specs.dir>/<TICKET_ID>/phase-<PHASE_NUM>/implementation-notes.md` (phase-scoped) — recorded deviations from the approved plan; a missing file means no deviations were recorded (not an error)
+- Earlier advisor decision records under `.artel/run/<TICKET_ID>/review/advisor-r*.md` when the dispatch names them: read their `## Dispositions`. Do not re-raise a finding whose earlier fix task was deferred or rejected there unless new evidence or changed code makes that disposition wrong; when you re-raise one, say what changed.
 
 ### Output
 

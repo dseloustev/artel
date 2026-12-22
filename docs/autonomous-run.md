@@ -765,3 +765,75 @@ sizing. Sized `spike` again, it prints
     Already answered: <path to spike.md>. To build on it, re-run with --head=lean or --head=full.
 
 and stops, without a second dispatch.
+
+## 18. Review advisor
+
+`review.advisor` (boolean, default `false`, [config.md](config.md)) opts the phase/ticket review
+into an advisor decision seat. `feature-development` gate 7 passes `--advisor` to
+`artel-run-reviewer` on its first review and every re-review when the key is `true`.
+`run-reviewer` ticket mode then, after the `artel-reviewer` agent returns with appended fix
+tasks and before `## Record the fix tasks`, dispatches `artel-advisor` (model site
+`agents.advisor`, resolved by the dispatch procedure in [agents.md](agents.md) `## Models`).
+
+The advisor receives the round `R` read from `**Review round:**` in `review.md`, the
+phase-aware tasklist, `review.md`, the decision path
+`.artel/run/<TICKET_ID>/review/advisor-r<R>.md`, any earlier advisor records in that directory,
+and the ticket's spec context. It writes only the decision record. The record is run evidence — a
+file on both spec-store paths, no document header:
+
+```markdown
+**Review round:** 1
+**Decision:** continue
+
+## Reasoning
+
+Fix the two guard clauses at the shared boundary; leave the naming finding for a follow-up.
+
+## Dispositions
+
+- T1: fix — the guard clause is missing at the only caller.
+- T2: fix — same root cause as T1.
+- T3: defer — a naming preference with no correctness impact.
+```
+
+`T1..Tn` are the open `## Code Review Fixes` tasks of the current review round
+(`### review-r<R>` or `### review-p<PHASE_NUM>-r<R>`, with a `-2` suffix allowed) in tasklist
+order. Every anchor appears exactly once with `fix`, `defer` or `reject` and a non-empty reason.
+`**Review round:**` equals `--round`; `**Decision:**` is `continue` or `escalate`; `## Reasoning`
+is non-empty; `## Dispositions` is the only other section.
+
+Validation:
+
+```bash
+# files path
+python3 ${ARTEL_ROOT}/scripts/review_advisor.py check \
+  --decision .artel/run/<TICKET_ID>/review/advisor-r<R>.md \
+  --tasklist <specs.dir>/<TICKET_ID>/tasklist.md --round <R>
+# kartoteka path
+set -o pipefail; python3 ${ARTEL_ROOT}/scripts/spec_store.py get <specs.dir>/<TICKET_ID>/tasklist.md | \
+  python3 ${ARTEL_ROOT}/scripts/review_advisor.py check \
+    --decision .artel/run/<TICKET_ID>/review/advisor-r<R>.md --tasklist - --round <R>
+```
+
+Exit `0` carries `data.decision`, `data.round`, `data.tasks` and `data.dispositions`
+(`fix`/`defer`/`reject` counts) in the JSON envelope; exit `1` is a contract violation and gets
+the one bounded advisor retry, same prompt and model plus the checker's `errors`; exit `2` is
+unprocessable input and stops without a retry.
+
+A `continue` decision must leave at least one `fix` task. `review_advisor.py apply` then marks
+every `defer`/`reject` checkbox `[x]` and records `Disposition: <defer|reject> — <reason>` as a
+nested body line, leaving `fix` tasks open (files path: `--tasklist PATH --output PATH`; kartoteka
+path: `spec_store.py get … | review_advisor.py apply … | spec_store.py put … --author
+artel:run-reviewer`). `run-reviewer` records the batch afterwards, so deferred/rejected tasks
+enter the queue `done` and open tasks `backlog`. Later reviewer dispatches are shown the earlier
+advisor records and do not re-raise a finding deferred or rejected there unless new evidence or
+changed code makes the disposition wrong.
+
+An `escalate` decision changes no task: `run-reviewer` skips recording the batch and returns
+`Advisor round <R>: escalate — <path>`. Gate 7 treats that as its cap escalation —
+`pause_reason: "cap-escalation"`, the decision record presented via the `question` tool, stop;
+on guidance the review round resets as gate 7 prescribes.
+
+The advisor is a decision seat, never a second reviewer: it never edits product code, the
+review report or the tasklist, never asks the user, and never commits, pushes or opens a pull
+request. `--advisor` is ticket-mode only; task-mode and plan review are unchanged.

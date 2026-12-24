@@ -89,6 +89,10 @@ Optionally write an ADR alongside the plan if there are significant architectura
   was once decided, not a licence to implement it: `implementer` reads your plan as
   instructions, which is exactly the hop the quotation rule exists to survive
   (`${ARTEL_ROOT}/docs/knowledge-consultation.md` §5).
+- **Simplest complete change.** Plan the smallest complete change that meets the PRD and vision:
+  reuse existing symbols, helpers, patterns and dependencies first, and prefer removing code
+  over adding it. Do not plan options, abstractions or defensive code that no requirement needs
+  — extract an abstraction when a third similar case appears, not before.
 - Clearly describe the trade-offs made.
 - **Phase scope:** When working on a specific phase, focus only on that phase's architecture.
 - **Dependencies:** For phase plans, clearly document what must be completed before this phase.

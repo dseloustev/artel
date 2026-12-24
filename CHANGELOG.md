@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The architectural vision requires visual representations.** `artel-vision-writer` now
+  carries the SDD v2 0.2.0 design-visual rule in the vision document: an architecture `flowchart`
+  (components, boundaries, dependencies) in §1, a data-model `erDiagram` in §2, and a data-flow
+  `flowchart` with wireframes in §4 — wireframes only when the change has a user-facing surface,
+  otherwise the section says why they do not apply. A section closed as `Standard — no
+  deviations.` keeps its required diagram. The whiteboard remains unadopted: visuals stay inline
+  Mermaid, a `design/` image or Figma frame, or a compact monospace block.
+- **Simplicity reaches planning, implementation and review.** `artel-planner`,
+  `artel-task-planner` and `artel-implementer` now require the smallest complete change — reuse
+  existing symbols and patterns first, remove code before adding it, no options, abstractions or
+  defensive code no requirement needs, extract an abstraction on the third similar case; a fix
+  that adds a layer, option or abstraction needs a root-cause check, and one that needs a design
+  change, a new interface or more scope is a Major deviation. `artel-reviewer` gains a Simplicity
+  point in plan review (now nine points) and a simplicity check in code review, and states that
+  only open Blocking/Important findings or an unmet acceptance criterion make a review `Needs
+  fixes` and that a finding whose fix needs a design decision is marked for escalation.
+
 ## [0.58.0] - 2026-12-22
 
 ### Added

@@ -249,7 +249,11 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   question carries a diagram in the question text (opencode.md `**Questions.**`) — a `mermaid`
   fence (about 12 nodes) for a structure, flow or state, a monospace block for a screen layout,
   at most 12 lines of 60 columns — beneath an option's label on a single-choice question whose
-  options differ in shape, otherwise at the top.
+  options differ in shape, otherwise at the top. The design artifact carries the required visual
+  representations inline in `vision.md`: an architecture `mermaid` `flowchart` in §1, a
+  data-model `erDiagram` in §2, and a data-flow `flowchart` with wireframes in §4 when the
+  change has a user-facing surface (otherwise §4 says why wireframes do not apply). A
+  `Standard — no deviations.` section keeps its required diagram.
 
 ### researcher
 
@@ -294,7 +298,8 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
 - **Notes:** orchestrator (dispatches the `artel-planner` agent); refuses per the phase-ambiguity rule
   (ticket-parsing.md §5); re-invoked by `feature-development`'s `PLAN_GROUNDED` gate (3.5) to
   resolve `plan_check.py` findings, and at the approval-pause fold-back when an answer overrides
-  a recorded default.
+  a recorded default. The agent plans the simplest complete change that meets the PRD and vision
+  — reuse first, remove before add, no speculative options or abstractions.
 
 ### tasklist
 
@@ -306,8 +311,10 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   `.artel/run/<TICKET_ID>/open-questions.md` (`from: tasklist`).
 - **Pauses:** never.
 - **Notes:** thin orchestrator — the `artel-task-planner` agent owns input/output paths, format, and
-  rules, so this skill does not restate them. Requires the full PRD/plan chain; a work list
-  written from the idea alone is `generate-tasklist`'s, not this skill's.
+  rules, so this skill does not restate them. The agent keeps each task the smallest
+  independently verifiable deliverable that meets the plan, with no speculative options or
+  abstractions. Requires the full PRD/plan chain; a work list written from the idea alone is
+  `generate-tasklist`'s, not this skill's.
 
 ### generate-tasklist
 
@@ -377,9 +384,13 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   every task whose dependencies are now done ([task-queue.md](task-queue.md) §3); a dependency
   the task needs but does not declare is a Major deviation, and the completion's `Deviations:`
   line names the files each deviation changed. A task tagged `[HITL: …]` is never
-  implemented directly — the skill stops and returns control instead. When a change's effect
-  isn't obvious from tests alone the agent may use the host project's own app-automation skill
-  (its `AGENTS.md` and skill directories name it) — an on-demand check, not a gate.
+  implemented directly — the skill stops and returns control instead. The agent prefers the
+  simple solution: the smallest complete change, reuse before adding, no speculative options or
+  abstractions; a fix that adds a layer, option or abstraction needs a root-cause check, and one
+  that needs a design change, a new interface or more scope is a Major deviation. When a
+  change's effect isn't obvious from tests alone the agent may use the host project's own
+  app-automation skill (its `AGENTS.md` and skill directories name it) — an on-demand check,
+  not a gate.
 
 ### inner-loop
 
@@ -443,7 +454,10 @@ Paths in the **Reads** / **Writes** lines are logical: with kartoteka as the spe
   of autonomous-run.md §16 (every task with `review.perTask: true`; one fix round,
   `MAX_TASK_REVIEW_ROUNDS = 1`, no per-task re-review — open fix tasks are handed to the phase
   review); on a task-format tasklist it grades the whole task block and the requirements its
-  `Implements:` names. `deep-review` drives
+  `Implements:` names. Plan review grades the nine points, Simplicity included; code review's
+  focus flags avoidable complexity and speculative abstraction, only open Blocking/Important
+  findings or an unmet acceptance criterion hold a `Needs fixes` verdict, and a finding whose
+  fix needs a design decision is marked for the deviation-protocol escalation. `deep-review` drives
   the same `artel-reviewer` agent in standalone mode once, for a separate, non-pipeline whole-branch
   review-and-fix workflow.
 

@@ -135,7 +135,7 @@ Resolve the spec store exactly as ticket mode's **Spec store.** paragraph says. 
 given, else the resolved `reviewer.plan`, left out when neither, description `"Review plan for <TICKET_ID>"`, and a prompt that states **Mode: plan**
 and passes `TICKET_ID`, `TICKET_NUM`, `PHASE_NUM` (or "all phases") and the **Spec store:**
 field. The agent's plan review knows the rest: read the PRD, vision, plan and the phase-aware
-tasklist, grade the eight points, write `.artel/run/<TICKET_ID>/plan-review.md` with its
+tasklist, grade the nine points, write `.artel/run/<TICKET_ID>/plan-review.md` with its
 `**Plan-review round:**` line, and return one line. Plan review appends no
 `## Code Review Fixes` task, so skip `## Record the fix tasks` below.
 

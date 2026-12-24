@@ -64,7 +64,8 @@ the run-state paths, plus:
 ```
 Read the idea file, the PRD (especially Resolved Questions / Assumptions / Out of Scope), and the
 codebase as needed. Draft the COMPLETE vision document — all seven sections from your section
-contract — and write it to `.artel/run/<TICKET_ID>/vision-draft.md` (run state — a file on both
+contract, including the required diagrams and wireframes — and write it to
+`.artel/run/<TICKET_ID>/vision-draft.md` (run state — a file on both
 spec-store paths; never the spec trail). Any section fully answered by repo conventions closes as
 "Standard — no deviations" plus a one-line justification.
 

@@ -330,7 +330,7 @@ that a `Produces:` signature fits what its dependents call — through the host'
 code-symbol index, index-first per `${ARTEL_ROOT}/docs/code-navigation.md` §3. Never
 crawl the codebase.
 
-### The eight points
+### The nine points
 
 1. **Delivery.** Each task's steps build what the requirements on its `Implements:` line ask —
    the whole of each, not a neighbouring behaviour.
@@ -348,7 +348,10 @@ crawl the codebase.
    implementer to copy, not a plan.
 7. **Decisions honoured.** No task contradicts a Resolved Question of the PRD or a constraint of
    the vision.
-8. **Scope.** No task does work the PRD does not ask for, and none reaches into what its Out of
+8. **Simplicity.** The plan is the smallest complete change that meets the PRD and vision:
+   flag avoidable complexity, duplicated logic, speculative abstractions, unused options and
+   defensive code that no requirement needs, and name the simpler option.
+9. **Scope.** No task does work the PRD does not ask for, and none reaches into what its Out of
    Scope excludes.
 
 ### Findings
@@ -406,6 +409,16 @@ Plan review reviews no code: the review focus and the lenses below are for the c
   that flattens every failure into one misleading message, two parallel implementations of the
   same logic that must be kept in sync. "Verified working" acquits the correctness charge only,
   never the maintainability charge.
+- **Simplicity** — the change is the smallest complete solution: flag avoidable complexity,
+  duplicated logic, speculative abstractions, unused options and defensive code that no
+  requirement needs as **Important** (or **Warning** in standalone), and name the simpler option.
+- **Severity decides the verdict.** Only open Blocking/Critical or Important/Warning findings,
+  or an unmet acceptance criterion, make a review `Needs fixes`; a Minor, Nice-to-have or
+  Suggestion finding alone never does — record it for the user to decide.
+- **A fix that needs a design decision is called out.** When the smallest fix for a finding
+  needs a design change, a new interface, or more scope, say so in the finding and its fix task
+  (`Needs design decision — <what>`); `artel-implementer` treats it as a Major deviation
+  (`${ARTEL_ROOT}/docs/deviation-protocol.md` §2) and the orchestrator escalates.
 - **Prohibited output.** Praise sections and "looks good" boilerplate; restating the diff;
   speculation that names no failing code path; nitpicks and personal preference. A finding you
   did not verify is reported only when clearly marked unverified.

@@ -2224,3 +2224,27 @@ move to the decision log.
   record is contract in `docs/autonomous-run.md` §18, validated by `scripts/review_advisor.py`
   and covered by `tests/test_review_advisor.py`; the section reuses the number freed when the
   seat was removed, so the old seat-dialect test no longer reserves §18.
+- **2026-12-24 — SDD v2 0.2.0's visual model and simplicity rules land; its plan-as-review-unit
+  does not.** AdGuard's SDD v2 0.2.0 (ideas only — the repository carries no licence file) added
+  two changes: required visual representations in architectural design — architecture, data-flow
+  and data-model diagrams, with wireframes only when the change has a user-facing surface — and
+  simplicity rules across plan writing, execution and review. Artel's architectural design
+  artifact is `vision.md`, so `vision-writer` now requires the three diagrams inline in the
+  sections they serve (`flowchart` in §1 and §4, `erDiagram` in §2) and wireframes in §4 when
+  the change has a user-facing surface; a section closed as `Standard — no deviations.` keeps
+  its diagram because it describes this change, not repo defaults. The whiteboard stays
+  unadopted (the 2026-09-29 and 2026-10-08 decisions stand): diagrams are inline Mermaid and
+  wireframes are a `design/` image, a Figma frame, or a compact monospace block. The
+  smallest-complete-change rule the advisor already carries lands in `planner`, `task-planner`
+  and `implementer` — reuse existing symbols and patterns first, remove before add, no options,
+  abstractions or defensive code a requirement does not need, extract an abstraction on the
+  third similar case, and a fix that adds a layer, option or abstraction needs a root-cause check
+  first. `reviewer` gains a Simplicity point in plan review (now nine points) and a simplicity
+  check in code review, plus the calibration that only open Blocking/Important findings or an
+  unmet acceptance criterion make a review `Needs fixes`, and that a finding whose fix needs a
+  design change is marked `Needs design decision` so the deviation protocol escalates it.
+  Rejected: SDD v2's plan-as-unit-of-work shift (one implementer and one whole-plan reviewer, no
+  per-task review, implementer context handoff, Validate mode) — Artel's task queue, `Route:
+  full` per-task review, parallel workers and per-task commits solve the same problem
+  differently and the route machinery is measured; and copying SDD v2 prose, for the same
+  licence reason. Locked in by `tests/test_visual_design_simplicity_docs.py`.

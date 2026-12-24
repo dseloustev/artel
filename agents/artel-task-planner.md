@@ -114,6 +114,10 @@ IDs out of the product, §6 what the plan check rejects. Every task is a block: 
 - **One task, one dispatch.** A task is what one implementer dispatch finishes — every step,
   then the task gate. Steps that only make sense together are one task; a step that stands
   alone is its own task.
+- **Simplest complete change.** Each task is the smallest independently verifiable deliverable
+  that meets the plan: reuse existing symbols, helpers, patterns and dependencies first, and
+  prefer removing code over adding it. Do not plan options, abstractions or defensive code that
+  no requirement needs — extract an abstraction when a third similar case appears, not before.
 - **Every task carries the required fields** (`${ARTEL_ROOT}/docs/task-grammar.md` §2):
   `Files:`, `Depends on:`, `Route:`, `Test:`, and `Implements:` when the PRD has a
   `## Requirements` section. A missing field fails the plan check.

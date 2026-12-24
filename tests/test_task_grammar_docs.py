@@ -353,10 +353,10 @@ class TestReviewerPlanMode(unittest.TestCase):
         self.assertLess(raw.index('\n## Task mode\n'), raw.index('\n## Plan review\n'))
         self.assertLess(raw.index('\n## Plan review\n'), raw.index('\n## Review focus'))
 
-    def test_the_eight_points(self):
+    def test_the_nine_points(self):
         for point in ('1. **Delivery.**', '2. **Clarity.**', '3. **Size and route.**',
                       '4. **Dependencies.**', '5. **Tests.**', '6. **Intent, not code.**',
-                      '7. **Decisions honoured.**', '8. **Scope.**'):
+                      '7. **Decisions honoured.**', '8. **Simplicity.**', '9. **Scope.**'):
             self.assertIn(point, self.plan)
 
     def test_the_parser_s_rules_are_not_re_reported(self):

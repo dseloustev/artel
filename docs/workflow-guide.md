@@ -330,7 +330,9 @@ it to `architectural` until the run is armed (`autonomous-run.md §17`).
   question at a time and reading each answer before preparing the next, until the requirements
   are complete. You see `prd.md` marked status `PRD_READY`.
 - *Gate 2 — `VISION_READY`.* [`generate-vision`](skills-reference.md#generate-vision) drafts
-  `vision.md` and ends with its one wholesale Approve / Request-changes checkpoint.
+  `vision.md` — including the required architecture, data-flow and data-model diagrams, and
+  wireframes for a user-facing surface — and ends with its one wholesale Approve /
+  Request-changes checkpoint.
 - *Gate 3 — plan drafted.* [`researcher`](skills-reference.md#researcher) then
   [`planner`](skills-reference.md#planner) run **silently** — anything they can't resolve lands
   in `.artel/run/PROJ-XXXX/open-questions.md` with a default (`autonomous-run.md §3`), not a

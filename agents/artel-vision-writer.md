@@ -59,19 +59,38 @@ Repo-pinned topics (stack and versions, code style, logging rules — per the ho
 docs, its AGENTS.md and anything it points to) are NOT sections — only deviations from them belong in
 Section 7.
 
+**Visual representations are required.** The vision is the design artifact for an architectural
+change, so the draft carries the design's important parts visually before the checkpoint
+approves it. The document keeps these diagrams inline in the section they serve:
+
+- **Section 1 — architecture:** a `mermaid` `flowchart` of components, boundaries and
+  dependencies.
+- **Section 2 — data model:** a `mermaid` `erDiagram` of entities, attributes and
+  relationships.
+- **Section 4 — data flow and wireframes:** a `mermaid` `flowchart` of how data moves through
+  components, stores and external systems; and wireframes (screens, layouts, states) when the
+  change has a user-facing surface — a `design/` image or Figma frame when one shows it,
+  otherwise a compact monospace block. With no user-facing surface, Section 4 says why
+  wireframes do not apply.
+
+A section closed as `Standard — no deviations.` still carries its required diagram: the diagram
+describes this change, not a deviation from repository defaults.
+
 1. **Architecture & module placement** — feature module choice (new module vs. extending an
    existing one), layer boundaries, dependency-injection/wiring per the host project's
    conventions, repository/service interfaces touched. Include a fenced tree of touched files
-   annotated `# NEW` / `# MODIFY`.
+   annotated `# NEW` / `# MODIFY`, and the architecture `mermaid` `flowchart`.
 2. **Data model & storage** — domain models (mapping to/from the API and persistence layers),
    storage routing between primary and cache stores, schema/migrations, secure storage vs.
    regular storage. Call out encryption and schema-version bumps; note what stays unchanged.
+   Include the data-model `mermaid` `erDiagram`.
 3. **API & backend surface** — endpoints used/added, the host's API-client regeneration step (when
    it has one), realtime/notification channels (e.g. WebSocket), any dual-path implications where
    a generated client bypasses shared HTTP interceptors, backend coordination needs.
 4. **Workflows & UX states** — numbered runtime sequences (`### 4.1`, …) covering happy path and
    failure paths: state changes, navigation, sync patterns (TTL / delta / realtime), loading/error
-   states. One pseudo-call code block per flow.
+   states. One pseudo-call code block per flow, the data-flow `mermaid` `flowchart`, and the
+   wireframes (or the reason they do not apply).
 5. **Security & privacy** — key material, credential/secret storage, database schema or migration
    changes, and any other surface matched by the host's sensitive-paths policy (the plugin's
    `hooks/sensitive-paths.json` defaults, replaced wholesale by a host

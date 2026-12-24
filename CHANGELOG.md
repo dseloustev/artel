@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.58.1] - 2026-12-24
+
 ### Changed
 
 - **The architectural vision requires visual representations.** `artel-vision-writer` now
